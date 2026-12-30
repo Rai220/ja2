@@ -173,6 +173,7 @@ function receive({data:d}){
       shell.hidden=false;ready=true;resume();
       if(disabled)notice('Браузер запретил локальные сохранения');
       break;
+    case 'warmVoices':store.warmVoices?.(d.paths).catch(()=>{});break;
     case 'sound':{
       const w=worker;sound.load(d.path).finally(()=>{if(worker===w)reply(d.id,true);});break;
     }

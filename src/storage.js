@@ -114,15 +114,26 @@ export function createStore(key,index,load=download,options={}){
     const b=await get(index.audio.groups[group],false);
     return b.slice(offset,offset+n);
   }
-  async function warm(list,check=()=>true){
+  async function prefetch(ids,z,parallel,check){
     let next=0;
     async function fill(){
-      while(next<list.length&&check()){
-        const i=list[next++];
-        if(groups[i])await get(groups[i][0]);
+      while(next<ids.length&&check()){
+        const id=ids[next++];
+        if(id!==undefined)await get(id,z);
       }
     }
-    await Promise.all(Array.from({length:4},fill));
+    await Promise.all(Array.from({length:Math.min(parallel,ids.length)},fill));
   }
-  return {files,read,record,sound,track,warm,get,cache};
+  function warm(list,check=()=>true){
+    return prefetch(list.map(i=>groups[i]?.[0]),true,4,check);
+  }
+  function warmVoices(paths){
+    const ids=new Set();
+    for(const path of paths){
+      const track=lookup(path);
+      if(track)ids.add(index.audio.groups[track[0]]);
+    }
+    return prefetch([...ids],false,2,()=>true);
+  }
+  return {files,read,record,sound,track,warm,warmVoices,get,cache};
 }

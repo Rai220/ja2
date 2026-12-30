@@ -1,4 +1,5 @@
 import {createMachine} from './vm.js';
+import {combatLoader,inCombatView} from './combat.js';
 import {createStore} from './storage.js';
 import {mountSlots,directory,validName} from './native-saves.js';
 import {readSave,writeSave,readSlots} from './saves.js';
@@ -6,7 +7,7 @@ import {readSave,writeSave,readSlots} from './saves.js';
 const now=()=>performance.now();
 const post=(type,values={},transfer=[])=>postMessage({type,...values},transfer);
 const jobs=new Map();
-let machine,paused=false,wake,key,ready=false,active=false,started=false;
+let machine,warmCombat,paused=false,wake,key,ready=false,active=false,started=false;
 let target=0,lastYield=0,lastFrame=0,lastStatus=0,lastSave=0;
 let saveRequest='',saving,dirty=false,frames=[],outstanding=0;
 let movie=null,skipping=false,seq=0;
@@ -24,9 +25,7 @@ function ask(type,data,timeout){
     post(type,{...data,id});
   });
 }
-// guiCurrentScreen in the supported build. Keep the menu, strategic
-// screens and movie transitions on their original clock.
-const inCombatView=m=>m.get(0xbd5198)===5;
+// Limit transfer pressure during fades while allowing regular tactical frames.
 function draw(s,m,force=false){
   const t=now();
   if(!s||!force&&(t-lastFrame<(inCombatView(m)?7:15)||outstanding>=2))return;
@@ -86,7 +85,7 @@ async function waitForResume(m){
 function pump(m){
   const t=now(),boundary=m.pc===0x521cbd;
   if(boundary){
-    if(t-lastStatus>400){post('tick');lastStatus=t;}
+    if(t-lastStatus>400){post('tick');lastStatus=t;warmCombat();}
     if(!saving&&(saveRequest||dirty&&t-lastSave>90000)&&!m.events.length&&!m.keys.size){
       save(m,saveRequest||'auto');
     }
@@ -129,6 +128,9 @@ async function boot(d){
   draw(machine.primary,machine,true);
   ready=true;lastSave=lastYield=lastStatus=target=now();
   post('ready');
+  warmCombat=combatLoader(machine,list=>store.warm(list,()=>!paused).catch(()=>{}),
+    paths=>post('warmVoices',{paths}));
+  warmCombat();
   if(index.hot){
     const list=d.slot?[...index.hot.sector,...index.hot.start]:[...index.hot.start,...index.hot.sector];
     store.warm([...new Set(list)],()=>!paused).catch(()=>{});
