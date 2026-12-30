@@ -29,7 +29,19 @@ test('The sealed release boots and the game indexes a restored native slot',{
     const buttons=machine.get(0x3a03208);
     const button=machine.get(buttons+machine.get(0xc2e2b8)*4);
     assert.equal(machine.get(button+0x64)&1,0);
-    await mountSlots(machine,[{name:'savegame20.sav',data:new Uint8Array(2048)}]);
+    const time=Date.UTC(2026,11,30,22,17,40,123);
+    await mountSlots(machine,[{name:'savegame20.sav',data:new Uint8Array(2048),time}]);
+    const h=machine.fs.open(directory+'savegame20.sav',0,3);
+    const {api,view,word}=machine;
+    assert.equal(api.GetFileTime.fn(h,0,0,0xd300),1);
+    assert.equal(view.getBigUint64(0xd300,true),(BigInt(time)+11644473600000n)*10000n);
+    api.CloseHandle.fn(h);
+    assert.equal(api.GetFileTime.fn(h,0,0,0xd300),0);
+    assert.equal(api.FileTimeToSystemTime.fn(0xd300,0xd310),1);
+    assert.equal(api.SystemTimeToTzSpecificLocalTime.fn(0,0xd310,0xd320),1);
+    const d=new Date(time);
+    assert.deepEqual(Array.from({length:8},(_,i)=>word(0xd320+i*2)),
+      [d.getFullYear(),d.getMonth()+1,d.getDay(),d.getDate(),d.getHours(),d.getMinutes(),d.getSeconds(),123]);
     assert.equal(machine.get(button+0x64)&1,1);
     const bytes=Uint8Array.of(1,3,5);
     await mountSlots(machine,[{name:'quicksave.sav',data:bytes}]);

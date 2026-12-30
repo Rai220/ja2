@@ -64,7 +64,7 @@ function save(m,slot){
     nativeChanges.clear();
     for(const name of files){
       const f=m.fs.files.get(name);
-      if(f?.size)jobs.push(writeSave(key,'file/'+name.slice(directory.length),f.data.slice(0,f.size),time));
+      if(f?.size)jobs.push(writeSave(key,'file/'+name.slice(directory.length),f.data.slice(0,f.size),f.modified??time));
     }
     saving=Promise.all(jobs).then(([ok])=>post('saved',{slot,time,ok}),()=>{
       for(const name of files)nativeChanges.add(name);

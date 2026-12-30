@@ -27,7 +27,7 @@ export async function listSaves(){
   });
 }
 const context=(slot,time)=>'snapshot-7609/'+slot+'/'+time;
-export async function readSave(key,slot){
+async function readEntry(key,slot){
   const database=await connect();
   const row=await new Promise((resolve,reject)=>{
     const req=database.transaction(table).objectStore(table).get(slot);
@@ -35,7 +35,11 @@ export async function readSave(key,slot){
     req.onerror=()=>reject(req.error);
   });
   if(!row)throw Error('Нет сохранения');
-  return gzip(await open(key,row.bytes,context(slot,row.time)),true);
+  const data=await gzip(await open(key,row.bytes,context(slot,row.time)),true);
+  return {data,time:row.time};
+}
+export async function readSave(key,slot){
+  return (await readEntry(key,slot)).data;
 }
 export async function readSlots(key){
   const database=await connect();
@@ -46,8 +50,7 @@ export async function readSlots(key){
   });
   const slots=[];
   for(const name of names){
-    const data=await readSave(key,name);
-    slots.push({name:name.slice(5),data});
+    slots.push({name:name.slice(5),...await readEntry(key,name)});
   }
   return slots;
 }

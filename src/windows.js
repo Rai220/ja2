@@ -101,8 +101,16 @@ export function installWindows(m) {
   on('InterlockedDecrement',1,p=>{const v=get(p)-1;put(p,v);return v;});
   on('GetSystemTimeAsFileTime',1,p=>putTime(p,Date.now()));
   on('FileTimeToSystemTime',2,(p,q)=>utc(q,Number(m.view.getBigUint64(p,true)/10000n)-11644473600000));
-  on('SystemTimeToTzSpecificLocalTime',3,(_,p,q)=>{m.mem.copyWithin(q,p,p+16);return 1;});
-  on('GetTimeZoneInformation',1,p=>{m.mem.fill(0,p,p+172);return 0;});
+  on('SystemTimeToTzSpecificLocalTime',3,(zone,p,q)=>{
+    const t=Date.UTC(m.word(p),m.word(p+2)-1,m.word(p+6),m.word(p+8),m.word(p+10),m.word(p+12),m.word(p+14));
+    const offset=zone?get(zone)|0:new Date(t).getTimezoneOffset();
+    return utc(q,t-offset*60000);
+  });
+  on('GetTimeZoneInformation',1,p=>{
+    m.mem.fill(0,p,p+172);
+    put(p,new Date().getTimezoneOffset());
+    return 0;
+  });
   on('GetDateFormatA',6,(_,f,t,fmt,p,n)=>write(p,new Date().toLocaleDateString('ru-RU'),false,n)+1);
   on('GetTimeFormatA',6,(_,f,t,fmt,p,n)=>write(p,new Date().toLocaleTimeString('ru-RU'),false,n)+1);
   on('GetProcessAffinityMask',3,(_,p,q)=>{put(p,1);put(q,1);return 1;});

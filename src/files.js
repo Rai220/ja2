@@ -59,13 +59,14 @@ export function installFiles(m){
     }
     handles.set(++id,{f,pos:0});return id;
   }
+  const timestamp=f=>f.modified??Date.UTC(2015,0,1);
   function findNext(h,p,w){
     const s=handles.get(h);
     if(!s||s.idx>=s.list.length)return fail(18);
     const f=s.list[s.idx++];
     m.mem.fill(0,p,p+(w?592:320));
     put(p,f.dir?16:32);put(p+32,f.size);
-    for(let i=4;i<28;i+=8)m.putTime(p+i,f.modified||Date.UTC(2015,0,1));
+    for(let i=4;i<28;i+=8)m.putTime(p+i,timestamp(f));
     write(p+44,f.name,w,260);return 1;
   }
   function find(key,p,w){
@@ -103,7 +104,12 @@ export function installFiles(m){
   });
   calls({FindClose:1,CloseHandle:1},h=>{handles.delete(h);return 1;});
   on('GetFileSizeEx',2,(h,p)=>{const f=handles.get(h)?.f;if(!f)return fail(6);put(p,f.size);put(p+4,0);return 1;});
-  on('GetFileTime',4,(h,...out)=>{for(const p of out.slice(0,3))if(p)m.putTime(p,Date.UTC(2015,0,1));return 1;});
+  on('GetFileTime',4,(h,created,accessed,written)=>{
+    const f=handles.get(h)?.f;
+    if(!f)return fail(6);
+    for(const p of [created,accessed,written])if(p)m.putTime(p,timestamp(f));
+    return 1;
+  });
   function seek(h,lo,hi,mode){
     const s=handles.get(h);if(!s)return fail(6,-1);
     const pos=(lo|0)+(mode===1?s.pos:mode===2?s.f.size:0);
