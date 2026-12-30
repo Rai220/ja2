@@ -1,5 +1,5 @@
 import {createMachine} from './vm.js';
-import {combatLoader,inCombatView} from './combat.js';
+import {combatLoader,inCombatView,resumeGroups} from './combat.js';
 import {createStore} from './storage.js';
 import {mountSlots,directory,validName} from './native-saves.js';
 import {readSave,writeSave,readSlots} from './saves.js';
@@ -111,8 +111,10 @@ async function boot(d){
   // A missing optional module or an older browser can still use the CPU.
   const fast=index.aot&&store.record(index.aot,progress)
     .then(bytes=>WebAssembly.compile(bytes)).catch(()=>null);
-  const [exe,snap,tactical]=await Promise.all([store.record(index.exe,progress),
+  const records=Promise.all([store.record(index.exe,progress),
     d.slot?readSave(key,d.slot):store.record(index.menu,progress),fast]);
+  if(d.slot)store.warm(resumeGroups(store.files)).catch(()=>{});
+  const [exe,snap,tactical]=await records;
   machine=await createMachine(exe,{
     tactical,files:store.files,read:store.read,sound:store.sound,frame:draw,prepare,audio,
     changed,pump,movie:video,message:text=>post('message',{text})
@@ -132,7 +134,10 @@ async function boot(d){
     paths=>post('warmVoices',{paths}));
   warmCombat();
   if(index.hot){
-    const list=d.slot?[...index.hot.sector,...index.hot.start]:[...index.hot.start,...index.hot.sector];
+    const {start,sector}=index.hot;
+    // A tactical resume needs room for the sector's sprites. Save the
+    // menu-only downloads for a fresh campaign or a strategic resume.
+    const list=inCombatView(machine)?sector:d.slot?[...sector,...start]:[...start,...sector];
     store.warm([...new Set(list)],()=>!paused).catch(()=>{});
   }
 }

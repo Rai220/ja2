@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {importKey,seal,open,unlock,createStore,gzip} from '../src/storage.js';
 import {normalize,installFiles} from '../src/files.js';
 import {keyInfo} from '../src/input.js';
-import {combatLoader} from '../src/combat.js';
+import {combatLoader,resumeGroups} from '../src/combat.js';
 
 const makeKey=()=>importKey(randomBytes(32).toString('base64url'));
 test('Only a complete canonical key opens the authenticated index',async()=>{
@@ -35,6 +35,11 @@ test('Segmented VFS reads span blocks, fill holes and deduplicate concurrent dow
 });
 test('Combat preloading follows active mercs and reuses encrypted voice groups',async()=>{
   const key=await makeKey();
+  assert.deepEqual(resumeGroups([
+    {path:'data-1.13/Scripts/Overhead.lua',spans:[[0,100,91,0]]},
+    {path:'data/Interface/Rect_800x600.sti',spans:[[0,80,92,0]]},
+    {path:'data/other.bin',spans:[[0,80,93,0]]}
+  ]),[91,92]);
   const packet=await seal(key,Uint8Array.of(5,6,7),'piece');
   const tracks={'speech/004_001.ogg':[0,0,2,200],'battlesnds/004_attn.wav':[0,2,1,480]};
   const index={files:{mapping:[],groups:[]},audio:{groups:['a'],tracks}};
@@ -64,6 +69,26 @@ test('Combat preloading follows active mercs and reuses encrypted voice groups',
   assert.deepEqual(hits,['a']);
   mem[p+0xa38+0x28]=1;
   warm();assert.deepEqual(groups,[[1],[1,2]]);
+});
+test('A tactical resume prioritizes movement and ignores actors outside the sector',()=>{
+  const p=0x4688b00,q=p+38*0xa38;
+  const mem={0x4687c54:0,0x4687c55:33};
+  for(const [ptr,slot,type] of [[p,0,3],[q,38,0]]){
+    mem[ptr]=slot;mem[ptr+0x16]=type;mem[ptr+0x1e]=1;mem[ptr+0x28]=1;
+    mem[ptr+0x32d]=slot+1;
+  }
+  const files=new Map([
+    ['data/anims.slf',{spans:[[18371000,3000,26],[27939000,3000,35],[42184000,3000,49],[49047000,3000,55]]}],
+    ['data/interface/rect_800x600.sti',{spans:[[0,1,129]]}]
+  ]);
+  const downloads=[],voices=[];
+  const warm=combatLoader({get:()=>5,mem,fs:{files}},a=>downloads.push(a),a=>voices.push(a));
+  warm();
+  assert.deepEqual(downloads[0],[26,55,129,49]);
+  assert.ok(voices[0].length&&voices[0].every(path=>path.includes('/001_')));
+  mem[q+0x28]=0;
+  warm();
+  assert.deepEqual(downloads[1],[26,129]);
 });
 test('VFS snapshots retain in-game files, sizes and offsets',()=>{
   assert.equal(normalize('C:\\JA2\\Data\\..\\Data-1.13\\Text'), 'data-1.13/text');
