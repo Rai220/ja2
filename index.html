@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; connect-src 'self'; media-src blob:; form-action 'none'">
+  <title>Jagged Alliance 2 · Агония власти</title>
+  <link rel="icon" href="./icon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="disk" viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3zM8 3v6h8V3M7 21v-8h10v8"/></symbol>
+    <symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V5h7l2 3h8v3M3 19l3-8h16l-3 8z"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14"/></symbol>
+    <symbol id="silent" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><path d="M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="pauseGame" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4"/></symbol>
+  </svg>
+  <main id="shell" hidden>
+    <section id="viewport" aria-label="Игровой экран">
+      <canvas id="screen" width="800" height="600" tabindex="0" aria-label="Jagged Alliance 2"></canvas>
+      <div id="film" hidden>
+        <video id="movie" playsinline preload="auto"></video>
+        <button id="skip" type="button">Пропустить <kbd>Esc</kbd></button>
+      </div>
+      <div id="notice" role="status" hidden></div>
+      <div id="busy" hidden><span class="pulse"></span> Загрузка</div>
+    </section>
+    <nav aria-label="Управление игрой">
+      <button id="save" title="Сохранить сеанс в этом браузере"><svg><use href="#disk"/></svg><span>Сохранить</span></button>
+      <button id="load" title="Загрузить сеанс"><svg><use href="#folder"/></svg><span>Загрузить</span></button>
+      <div class="spacer"></div>
+      <button id="right" class="touch" title="Правая кнопка мыши" aria-pressed="false">ПКМ</button>
+      <button id="esc" class="touch" title="Escape">Esc</button>
+      <button id="pause" title="Пауза" aria-label="Пауза"><svg><use href="#pauseGame"/></svg></button>
+      <button id="sound" title="Выключить звук" aria-label="Выключить звук"><svg><use href="#speaker"/></svg></button>
+      <button id="full" title="На весь экран" aria-label="На весь экран"><svg><use href="#expand"/></svg></button>
+    </nav>
+  </main>
+  <section id="cover" aria-live="polite">
+    <div id="panel">
+      <img id="mark" src="./icon.svg" width="46" height="46" alt="">
+      <svg id="locked" hidden><use href="#lock"/></svg>
+      <div id="eyebrow" hidden>Jagged Alliance 2</div>
+      <h1 id="title">Загрузка</h1>
+      <p id="detail"></p>
+      <progress id="progress"></progress>
+      <div id="choices"></div>
+    </div>
+  </section>
+  <noscript>Для запуска включите JavaScript.</noscript>
+</body>
+</html>

@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {randomBytes} from 'node:crypto';
+import {importKey,seal,open,unlock,createStore,gzip} from '../src/storage.js';
+import {normalize,installFiles} from '../src/files.js';
+import {keyInfo} from '../src/input.js';
+
+const makeKey=()=>importKey(randomBytes(32).toString('base64url'));
+test('Only a complete canonical key opens the authenticated index',async()=>{
+  const text=randomBytes(32).toString('base64url');
+  for(const bad of ['',text+'=',text.slice(0,-1),text.slice(0,-1)+'b'])await assert.rejects(importKey(bad));
+  const key=await importKey(text);
+  assert.equal(key.extractable,false);
+  const blob=await seal(key,await gzip(new TextEncoder().encode('{"version":1}')),'index');
+  const load=async()=>blob;
+  await assert.rejects(unlock(await makeKey(),'',load));
+  assert.equal((await unlock(key,'',load)).version,1);
+  await assert.rejects(open(key,blob,'piece'));
+  blob[13]^=1;
+  await assert.rejects(unlock(key,'',load));
+});
+test('Segmented VFS reads span blocks, fill holes and deduplicate concurrent downloads',async()=>{
+  const key=await makeKey();
+  const blocks=await Promise.all([[1,2,3],[4,5,6]].map(async b=>seal(key,await gzip(Uint8Array.from(b)),'piece')));
+  const index={files:{mapping:[['a',7,[[0,3,0,0],[4,3,1,0]]]],groups:[[0],[1]]}};
+  const hits=[];
+  const s=createStore(key,index,async i=>{hits.push(i);return blocks[i];});
+  const [a,b]=await Promise.all([s.read(s.files[0],1,5),s.read(s.files[0],4,3)]);
+  assert.deepEqual([...a],[2,3,0,4,5]);
+  assert.deepEqual([...b],[4,5,6]);
+  assert.deepEqual(hits,[0,1]);
+  assert.deepEqual([...s.read(s.files[0],2,4)],[3,0,4,5]);
+});
+test('VFS snapshots retain in-game files, sizes and offsets',()=>{
+  assert.equal(normalize('C:\\JA2\\Data\\..\\Data-1.13\\Text'), 'data-1.13/text');
+  const make=()=>{
+    const machine={host:{files:[]},install(){},calls(){}};
+    installFiles(machine);return machine.fs;
+  };
+  const first=make();
+  const id=first.open('profiles/player/game.sav',0,2);
+  const handle=first.handles.get(id);
+  handle.pos=2;handle.f.data=Uint8Array.of(80,90,45,0);handle.f.size=3;
+  const parts=[],state=first.state(parts);
+  const second=make();
+  second.restore(state,parts[0]);
+  assert.equal(second.handles.get(id).pos,2);
+  assert.deepEqual([...second.handles.get(id).f.data],[80,90,45]);
+});
+test('Physical shortcuts work with the Russian keyboard enabled',()=>{
+  assert.deepEqual(keyInfo({code:'KeyS',key:'ы',keyCode:0}),{type:'key',vk:83,scan:31});
+  assert.equal(keyInfo({code:'ArrowUp',keyCode:38}).scan,328);
+});
+test('Page restricts network access and disallows external referrers',async()=>{
+  const html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+  assert.match(html,/content="no-referrer"/);
+  assert.match(html,/connect-src 'self'/);
+  assert.doesNotMatch(html,/src="https?:|href="https?:/);
+});

@@ -1,0 +1,7 @@
+/_source/
+/_work/
+/_private/
+/node_modules/
+/.env*
+__pycache__/
+*.py[cod]
