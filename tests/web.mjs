@@ -55,7 +55,7 @@ test('Combat preloading follows active mercs and reuses encrypted voice groups',
     ['data/speech.slf',{spans:[[0,1,1,0]]}]
   ]);
   const groups=[],voices=[];
-  const warm=combatLoader({get:()=>screen,mem,fs:{files}},list=>groups.push(list),list=>voices.push(list));
+  const warm=combatLoader({get:()=>screen,mem,fs:{files,dirs:new Map()}},list=>groups.push(list),list=>voices.push(list));
   warm();
   assert.deepEqual(groups,[]);
   screen=5;warm();warm();
@@ -78,13 +78,14 @@ test('A tactical resume prioritizes movement and ignores actors outside the sect
     mem[ptr+0x32d]=slot+1;
   }
   const files=new Map([
-    ['data/anims.slf',{spans:[[18371000,3000,26],[27939000,3000,35],[42184000,3000,49],[49047000,3000,55]]}],
+    ['data/anims.slf',{spans:[[18371000,3000,26],[27939000,3000,35],[42184000,3000,49],[44040192,1048576,51],[49047000,3000,55]]}],
     ['data/interface/rect_800x600.sti',{spans:[[0,1,129]]}]
   ]);
+  const dirs=new Map([['data/anims/s_merc',new Map([['hit.sti',{spans:[[0,20,6,0]]}]])]]);
   const downloads=[],voices=[];
-  const warm=combatLoader({get:()=>5,mem,fs:{files}},a=>downloads.push(a),a=>voices.push(a));
+  const warm=combatLoader({get:()=>5,mem,fs:{files,dirs}},a=>downloads.push(a),a=>voices.push(a));
   warm();
-  assert.deepEqual(downloads[0],[26,55,129,49]);
+  assert.deepEqual(downloads[0],[26,55,129,49,51,6]);
   assert.ok(voices[0].length&&voices[0].every(path=>path.includes('/001_')));
   mem[q+0x28]=0;
   warm();

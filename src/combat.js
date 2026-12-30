@@ -11,13 +11,13 @@ export function resumeGroups(files){
 }
 
 // Byte ranges in ANIMS.SLF for the three human animation sets in this
-// release. Prioritize idle actions and doors, then aiming, movement, cover
-// and hits. This avoids downloading the entire 59 MB archive.
+// release. Prioritize doors, then warm the full range for each active
+// model. Hit reactions and idle animations are chosen at random.
 const modelByType=['s','m','s','f'];
 const animations={
-  s:[[49047386,49117985],[42184214,43784092],[46388564,51808552]],
-  m:[[27939792,28023760],[22350677,22459893],[24860940,31263692]],
-  f:[[18371956,18432092],[13583047,14230987],[16200993,20565270]]
+  s:{door:49047386,start:42184214,end:53332809},
+  m:{door:27939792,start:21676654,end:33396791},
+  f:{door:18371956,start:13241128,end:21676653}
 };
 function teamInSector(m){
   const members=[],models=new Set(),mem=m.mem;
@@ -52,7 +52,7 @@ export function combatLoader(m,warmFiles,warmVoices){
       }
     }
     // A nearby enemy can open a door before the player's first action.
-    for(const model of models)add('anims.slf',...animations[model][0]);
+    for(const model of models)add('anims.slf',animations[model].door);
     add('interface/rect_800x600.sti');
     add('interface/timebargreen_800x600.sti');
     add('interface.slf',6481127); // TACTPOPUPBACKGROUND.PCX
@@ -66,9 +66,13 @@ export function combatLoader(m,warmFiles,warmVoices){
     add('interface.slf',5387234); // POPUPBUTTONS.STI
     add('cursors.slf',110454); // CUR_WALK.STI
     for(const model of models){
-      add('anims/'+model+'_merc/'+model+'_n_shot2.sti');
-      add('anims/'+model+'_merc/'+model+'_p_run.sti');
-      for(const range of animations[model])add('anims.slf',...range);
+      const {start,end}=animations[model];
+      add('anims.slf',start,end);
+      // Loose sprite overrides can be used instead of their SLF entries.
+      const overrides=m.fs.dirs.get('data/anims/'+model+'_merc');
+      for(const file of overrides?.values()??[]){
+        for(const span of file.spans??[])groups.add(span[2]);
+      }
     }
     warmFiles([...groups]);
   };
