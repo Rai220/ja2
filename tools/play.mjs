@@ -7,7 +7,7 @@ const [start='msg40',name='trial',actions='120',secs='180']=process.argv.slice(2
 const tracks=JSON.parse(fs.readFileSync('_work/tracks.json','utf8'));
 const t=performance.now(),elapsed=()=>((performance.now()-t)/1000).toFixed(2);
 const log=(...a)=>console.log(elapsed(),...a);
-const host={...local(),log,verbose:+env.VERBOSE||1};
+const host={...local(),log,verbose:+env.VERBOSE||1,accelerate:!env.REFERENCE};
 host.sound=key=>tracks[key]?{ms:tracks[key][1]}:undefined;
 host.changed=(key,data)=>{
   if(!key.endsWith('.log')&&!key.endsWith('.dat')&&!key.endsWith('.tmp')&&data?.length>0&&data?.length<256)log('write',key,data.length);
@@ -77,7 +77,10 @@ host.pump=m=>{
 function getTimer(){return m.get(0x11effe98+4)===0x113;}
 try{
   m.restore(start==='public'?await packed.record(archive.menu):fs.readFileSync('_work/'+start+'.snap'));
-  if(env.WALL){
+  if(env.FIXED){
+    const base=m.now(),frame=m.frames||0,step=+env.FIXED;
+    m.now=()=>base+((m.frames||0)-frame)*step+at*3;
+  }else if(env.WALL){
     const base=m.now(),real=performance.now();m.now=()=>base+performance.now()-real+at*Number(env.WALL);
   }
   await m.run();

@@ -13,6 +13,7 @@ button svg,#locked{fill:none;stroke:currentColor;stroke-width:1.75;stroke-lineca
 #film{position:absolute;inset:0;background:black}
 #movie{object-fit:contain}
 #skip,#busy,#notice{position:absolute;bottom:18px;color:#f1eddd;background:rgba(10,12,10,.9);font-size:14px;line-height:20px;padding:9px 15px;border:1px solid #48483c;border-radius:4px}
+#filmWait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;color:var(--gold);pointer-events:none}
 #skip{right:18px}
 #skip:hover{color:var(--gold)}
 kbd{margin-left:6px;border:1px solid #665;border-radius:3px;padding:2px 4px;color:#ccc;font:11px monospace}

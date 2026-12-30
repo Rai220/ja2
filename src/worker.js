@@ -1,6 +1,7 @@
 import {createMachine} from './vm.js';
 import {createStore} from './storage.js';
-import {readSave,writeSave} from './saves.js';
+import {mountSlots,directory,validName} from './native-saves.js';
+import {readSave,writeSave,readSlots} from './saves.js';
 
 const now=()=>performance.now();
 const post=(type,values={},transfer=[])=>postMessage({type,...values},transfer);
@@ -47,17 +48,28 @@ function video(number,mode){
   if(skipping)return;
   movie=ask('movie',{name,mode}).then(skip=>{skipping=skip;movie=null;});
 }
+const nativeChanges=new Set();
 function changed(path,data){
-  if(data?.length&&/\.(?:sav|sav\.tmp)$/i.test(path))saveRequest||='auto';
+  if(ready&&data?.length&&path.startsWith(directory)&&!nativeChanges.has(path)&&validName(path.slice(directory.length))){
+    nativeChanges.add(path);saveRequest||='auto';
+  }
 }
 function save(m,slot){
   const time=Date.now();
   lastSave=now();saveRequest='';dirty=false;
   post('saving',{slot});
   try{
-    const bytes=m.snapshot();
-    saving=writeSave(key,slot,bytes,time).then(ok=>post('saved',{slot,time,ok}),
-      ()=>post('saveError',{slot})).finally(()=>{saving=null;});
+    const jobs=[writeSave(key,slot,m.snapshot(),time)];
+    const files=[...nativeChanges];
+    nativeChanges.clear();
+    for(const name of files){
+      const f=m.fs.files.get(name);
+      if(f?.size)jobs.push(writeSave(key,'file/'+name.slice(directory.length),f.data.slice(0,f.size),time));
+    }
+    saving=Promise.all(jobs).then(([ok])=>post('saved',{slot,time,ok}),()=>{
+      for(const name of files)nativeChanges.add(name);
+      post('saveError',{slot});
+    }).finally(()=>{saving=null;});
   }catch{post('saveError',{slot});}
 }
 async function waitForResume(m){
@@ -100,6 +112,12 @@ async function boot(d){
     changed,pump,movie:video,message:text=>post('message',{text})
   });
   machine.restore(snap);
+  if(!d.slot){
+    try{await mountSlots(machine,await readSlots(key));}
+    catch(e){
+      if(e.name!=='SecurityError'&&e.name!=='InvalidStateError')throw e;
+    }
+  }
   active=!!d.slot;
   draw(machine.primary,machine,true);
   ready=true;lastSave=lastYield=lastStatus=target=now();

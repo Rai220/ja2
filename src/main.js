@@ -97,9 +97,24 @@ async function choose(inGame=false){
   if(inGame)option('Отмена',resume);
   else option('Главное меню',()=>launch());
 }
+let nextFilm;
+function queueFilm(name){
+  if(nextFilm?.name===name)return nextFilm;
+  nextFilm?.controller.abort();
+  nextFilm=null;
+  const info=index.movies[name];
+  if(!info)return null;
+  const controller=new AbortController();
+  const data=store.record(info,undefined,controller.signal).catch(()=>null);
+  nextFilm={name,data,controller};
+  return nextFilm;
+}
 function endFilm(skip=false){
   if(!film)return;
-  const {id,url}=film;film=null;
+  const {id,url,timer,controller}=film;film=null;
+  clearTimeout(timer);controller.abort();
+  if(skip){nextFilm?.controller.abort();nextFilm=null;}
+  $('filmWait').hidden=true;
   video.pause();video.removeAttribute('src');video.load();
   if(url)URL.revokeObjectURL(url);
   $('film').hidden=true;
@@ -107,17 +122,26 @@ function endFilm(skip=false){
   canvas.focus({preventScroll:true});
 }
 async function showFilm({name,id}){
-  const info=index.movies[name];
-  if(!info){reply(id,false);return;}
+  const clip=queueFilm(name);
+  if(!clip){reply(id,false);return;}
+  nextFilm=null;
   releaseInput();
-  film={id};$('film').hidden=false;sound.film(true);
+  const timer=setTimeout(()=>{$('filmWait').hidden=false;},400);
+  film={id,timer,controller:clip.controller};$('film').hidden=false;sound.film(true);
   $('busy').hidden=true;
   try{
-    const data=await store.record(info);
+    const data=await clip.data;
     if(film?.id!==id)return;
+    if(!data)throw Error('Загрузка ролика прервалась');
+    clearTimeout(timer);$('filmWait').hidden=true;
     const url=film.url=URL.createObjectURL(new Blob([data],{type:'video/mp4'}));
     video.src=url;
     if(!document.hidden)await video.play();
+    // Load only the next deterministic part. The engine chooses the
+    // final sequence according to the current campaign.
+    const next={rebel_cr:'omerta',omerta:'prague_cr',prague_cr:'prague',
+      throne_mig:'heli_flyby',throne_nomig:'heli_flyby'}[name];
+    if(next&&film?.id===id)queueFilm(next);
   }catch(e){
     if(film?.id!==id)return;
     if(e.name==='NotAllowedError'){

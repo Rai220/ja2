@@ -18,14 +18,10 @@ export async function listSaves(){
   const database=await connect();
   return new Promise((resolve,reject)=>{
     const tx=database.transaction(table),rows=[];
-    const req=tx.objectStore(table).openCursor();
-    req.onsuccess=()=>{
-      const row=req.result;
-      if(!row)return;
-      const {slot,time}=row.value;
-      if(slot==='manual'||slot==='auto')rows.push({slot,time});
-      row.continue();
-    };
+    for(const slot of ['manual','auto']){
+      const req=tx.objectStore(table).get(slot);
+      req.onsuccess=()=>{if(req.result)rows.push({slot,time:req.result.time});};
+    }
     tx.oncomplete=()=>resolve(rows.sort((a,b)=>b.time-a.time));
     tx.onabort=()=>reject(tx.error);
   });
@@ -40,6 +36,20 @@ export async function readSave(key,slot){
   });
   if(!row)throw Error('Нет сохранения');
   return gzip(await open(key,row.bytes,context(slot,row.time)),true);
+}
+export async function readSlots(key){
+  const database=await connect();
+  const names=await new Promise((resolve,reject)=>{
+    const req=database.transaction(table).objectStore(table).getAllKeys(IDBKeyRange.bound('file/','file/\uffff'));
+    req.onsuccess=()=>resolve(req.result);
+    req.onerror=()=>reject(req.error);
+  });
+  const slots=[];
+  for(const name of names){
+    const data=await readSave(key,name);
+    slots.push({name:name.slice(5),data});
+  }
+  return slots;
 }
 export async function writeSave(key,slot,data,time=Date.now()){
   const database=await connect();

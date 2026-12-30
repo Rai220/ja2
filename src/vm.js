@@ -1,3 +1,5 @@
+import {createHeap} from './heap.js';
+import {accelerate} from './accelerate.js';
 import {cuts} from './cuts.js';
 import {createCPU} from './cpu/index.js';
 import {mapImage} from './pe.js';
@@ -18,20 +20,30 @@ export async function createMachine(exe,host){
   const cpu=await createCPU(),verbose=host.verbose||0;
   cpu.mem_map(0,LIMIT);
   const offset=cpu.translate(0,1);
-  let mem,d;
+  // Direct views of the eight integer registers avoid a WASM API call for
+  // each Win32 argument/return. Use the normal API for control registers.
+  const gp=host.accelerate===false?-1:cpu.registers()>>>2;
+  const names={EAX:0,ECX:2,EDX:4,EBX:6,ESP:8,EBP:10,ESI:12,EDI:14};
+  let mem,d,words;
   const api={},stubs=new Map(),stack=[],services=new Map(),stats=new Map();
-  let nextStub=STUB,pc=0,brk=HEAP,count=0,dirty=false;
-  const blocks=new Map(),free=new Map();
+  let nextStub=STUB,pc=0,count=0,dirty=false;
+  const heap=createHeap(HEAP,LIMIT,()=>mem);
+  const {blocks,alloc,resize,release}=heap;
   const log=(...args)=>host.log?.(...args);
   function refresh(){
     if(mem?.buffer===cpu.memory.buffer)return;
     mem=new Uint8Array(cpu.memory.buffer,offset,LIMIT);
+    words=new Uint32Array(cpu.memory.buffer);
     d=new DataView(mem.buffer,offset,LIMIT);
   }
   refresh();
   const get=a=>d.getUint32(a,true),word=a=>d.getUint16(a,true);
   const put=(a,v)=>d.setUint32(a,v,true),pw=(a,v)=>d.setUint16(a,v,true);
-  const reg=k=>cpu.reg_read(k),set=(k,v)=>cpu.reg_write(k,v);
+  const reg=k=>gp>=0&&names[k]!==undefined?words[gp+names[k]]:cpu.reg_read(k);
+  const set=(k,v)=>{
+    if(gp>=0&&names[k]!==undefined)words[gp+names[k]]=v;
+    else cpu.reg_write(k,v);
+  };
   function str(p,unicode=false,n=-1){
     if(!p)return '';
     if(unicode){
@@ -46,30 +58,6 @@ export async function createMachine(exe,host){
     if(w){for(let i=0;i<n;i++)pw(p+i*2,s.charCodeAt(i));pw(p+n*2,0);}
     else{mem.set(ansi(s.substring(0,n)),p);mem[p+n]=0;}
     return n;
-  }
-  function alloc(n,zero=true){
-    if(n>LIMIT-HEAP)throw Error('Запрос памяти '+n);
-    const unit=n<256?16:1<<Math.max(4,Math.floor(Math.log2(n))-4);
-    const size=Math.max(16,Math.ceil(n/unit)*unit);
-    let p=free.get(size)?.pop();
-    if(!p){
-      p=brk;brk+=size;
-      if(brk>LIMIT)throw Error('Недостаточно памяти игры '+hex(brk));
-    }else if(zero)mem.fill(0,p,p+size);
-    blocks.set(p,size);return p;
-  }
-  function release(p){
-    const size=blocks.get(p);if(!size)return;
-    blocks.delete(p);
-    if(!free.has(size))free.set(size,[]);
-    free.get(size).push(p);
-  }
-  function resize(p,n,zero){
-    const old=blocks.get(p)??0;
-    if(old>=n&&n)return p;
-    const a=alloc(n,zero);
-    if(old){mem.copyWithin(a,p,p+Math.min(old,n));release(p);}
-    return a;
   }
   function bind(name,dll='',addr=0){
     if(!addr&&services.has(name))return services.get(name);
@@ -95,9 +83,9 @@ export async function createMachine(exe,host){
     return 'pc='+hex(pc)+' '+['EIP','ESP','EAX','EBX','ECX','EDX','ESI','EDI','EBP','EFLAGS'].map(k=>k+'='+hex(reg(k))).join(' ')+'\n'+back.slice(0,24).join(' ');
   }
   const m={cpu,host,reg,set,get,word,put,pw,str,write,alloc,release,resize,blocks,bind,install,calls,invoke,trace,log,services,stats,api,
-    get mem(){return mem}, get pc(){return pc},set pc(v){pc=v},get heap(){return brk-HEAP},
+    get mem(){return mem}, get pc(){return pc},set pc(v){pc=v},get heap(){return heap.end-HEAP},
     get count(){return count},get view(){return d},stop:false,verbose,
-    lastError:0,fail(err,v=0){m.lastError=err;return v;},pending:[],clock:0};
+    get lastError(){return get(0xb100)},set lastError(v){put(0xb100,v)},fail(err,v=0){m.lastError=err;return v;},pending:[],clock:0};
   const callback=bind('callback'),exit=bind('finish');
   pc=mapImage(exe,mem,bind);
   put(0,-1);put(4,STACK);put(8,0x11100000);put(0x18,0);put(0x30,0x2000);
@@ -108,7 +96,7 @@ export async function createMachine(exe,host){
   const regs=['EAX','EBX','ECX','EDX','ESI','EDI','EBP','ESP','EFLAGS','FPCW'];
   m.snapshot=()=>{
     if(stack.some(c=>c.after)||m.pending.length)throw Error('callback in progress');
-    const parts=[];
+    const parts=[],brk=heap.end;
     const state={pc,brk,stack,regs:regs.map(reg),err:m.lastError,host:m.winState(),audio:m.audio.state(),files:m.fs.state(parts),graphics:[...m.graphics],primary:m.primary?.p};
     const bytes=new TextEncoder().encode(JSON.stringify(state));
     const ints=new Uint32Array(mem.buffer,mem.byteOffset,brk/4);
@@ -136,19 +124,17 @@ export async function createMachine(exe,host){
     const hd=4+2*num+pages;
     let p=hd*4;
     const state=JSON.parse(new TextDecoder().decode(b.subarray(p,p+n)));p+=n;
-    ({pc,brk}=state);m.lastError=state.err;stack.push(...(state.stack||[]));
-    blocks.clear();free.clear();
+    pc=state.pc;stack.push(...(state.stack||[]));
+    blocks.clear();
     let i=4;
     for(let j=0;j<num;j++)blocks.set(words[i++],words[i++]);
-    // Rebuild free regions from the complement of the live set.
-    let last=HEAP;
-    for(const a of [...blocks.keys()].sort((a,b)=>a-b)){
-      if(last<a){blocks.set(last,a-last);release(last);}
-      last=a+blocks.get(a);
-    }
-    mem.fill(0,0,0x401000);mem.fill(0,0x8d0000,brk);
+    heap.rebuild(state.brk);
+    // Fresh mappings are zeroed. Clear the initial PE data and small
+    // preallocated DirectDraw tables, not the untouched reserved space.
+    mem.fill(0,0,0x401000);mem.fill(0,0x8d0000,0xc00000);
+    mem.fill(0,0x10900000,0x10970000);mem.fill(0,HEAP,HEAP+4096);
     for(;i<hd;i++){mem.set(b.subarray(p,p+4096),words[i]);p+=4096;}
-    regs.forEach((k,i)=>set(k,state.regs[i]));
+    m.lastError=state.err;regs.forEach((k,i)=>set(k,state.regs[i]));
     m.restoreWin(state.host);m.fs.restore(state.files,b.subarray(p));m.restoreGraphics(state);if(state.audio)m.audio.restore(state.audio);
     if(host.movie)put(0xc3b8c0,1);
     dirty=true;
@@ -175,6 +161,7 @@ export async function createMachine(exe,host){
       return 0x42f518;
     });
   }
+  if(host.accelerate!==false)accelerate(m);
   host.setup?.(m);
   function complete(ret,n,result){
     set('ESP',reg('ESP')+4*(n+1));set('EAX',result??0);
@@ -190,6 +177,25 @@ export async function createMachine(exe,host){
       if(n<5||n>27)throw Error('block length');
       mem.copyWithin(temp,a,a+n);jump(temp+n,a+n);jump(a,temp);
     }
+    // A single guest thread owns its Win32 last-error value and TLS.
+    // Perform these common calls without a round trip to JavaScript.
+    if(host.accelerate!==false){
+      const inline=(name,code)=>{
+        const entry=services.get(name);
+        if(!entry||!stubs.has(entry))return;
+        stubs.delete(entry);
+        if(code.length<=16)mem.set(code,entry);
+        else{jump(entry,0x11020000);mem.set(code,0x11020000);}
+      };
+      const arg=[0x8b,0x44,0x24,4],ret4=[0xc2,4,0];
+      inline('GetLastError',[0xa1,0,0xb1,0,0,0xc3]);
+      inline('SetLastError',[...arg,0xa3,0,0xb1,0,0,...ret4]);
+      inline('TlsGetValue',[...arg,0x8b,0x04,0x85,0,0xb2,0,0,0xc7,5,0,0xb1,0,0,0,0,0,0,...ret4]);
+      for(const name of ['EncodePointer','DecodePointer'])inline(name,[...arg,...ret4]);
+      for(const name of ['EnterCriticalSection','LeaveCriticalSection','InitializeCriticalSection','DeleteCriticalSection']){
+        inline(name,[0xb8,1,0,0,0,...ret4]);
+      }
+    }
     split=true;
   }
   function step(){
@@ -197,11 +203,11 @@ export async function createMachine(exe,host){
     if(dirty){cpu.setExits([...stubs.keys(),...quick.keys()]);dirty=false;}
     const before=pc;
     pc=cpu.emu_start(pc,0,0,m.budget||0);
+    refresh();
     if(quick.has(pc)){pc=quick.get(pc)();return;}
     if(m.budget&&!stubs.has(pc)){
       log('budget',hex(before),hex(pc),trace().slice(0,300));m.yield=true;return;
     }
-    refresh();
     if(pc===callback){
       const c=stack.pop();pc=c.pc;c.after?.(reg('EAX'));return;
     }

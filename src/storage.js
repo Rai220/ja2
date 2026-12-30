@@ -49,13 +49,13 @@ export function createStore(key,index,load=download,options={}){
   const files=mapping.map(([path,size,spans])=>({path,dir:size<0,size:Math.max(0,size),spans}));
   const cache=new Map(),pending=new Map();
   let used=0;
-  async function part(id){return open(key,await load(id));}
-  async function record(info,progress=()=>{}){
+  async function part(id,signal){return open(key,await load(id,signal));}
+  async function record(info,progress=()=>{},signal){
     const blocks=new Array(info.chunks.length);
     let next=0;
     async function read(){
       while(next<blocks.length){
-        const i=next++;blocks[i]=await part(info.chunks[i]);progress(blocks[i].length);
+        const i=next++;blocks[i]=await part(info.chunks[i],signal);progress(blocks[i].length);
       }
     }
     await Promise.all(Array.from({length:Math.min(info.chunks.length,5)},read));
@@ -97,12 +97,20 @@ export function createStore(key,index,load=download,options={}){
     }
     return wait.length?Promise.all(wait).then(()=>bytes):bytes;
   }
+  // Some mod overrides use the same character and line number as the
+  // localized SLF file, but change the extension from WAV to Ogg.
+  function lookup(path){
+    const tracks=index.audio.tracks;
+    if(tracks[path])return tracks[path];
+    if(!/^(?:npc_speech|speech|battlesnds)\/[^/]+\.(?:wav|ogg)$/i.test(path))return;
+    return tracks[path.slice(0,-3)+(path.endsWith('ogg')?'wav':'ogg')];
+  }
   const sound=path=>{
-    const track=index.audio.tracks[path];
+    const track=lookup(path);
     return track?{ms:track[3]}:null;
   };
   async function track(path){
-    const [group,offset,n]=index.audio.tracks[path];
+    const [group,offset,n]=lookup(path);
     const b=await get(index.audio.groups[group],false);
     return b.slice(offset,offset+n);
   }

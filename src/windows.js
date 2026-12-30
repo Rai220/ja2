@@ -93,7 +93,7 @@ export function installWindows(m) {
   on('HeapSize',3,(_,f,p)=>m.blocks.get(p)??-1);
   on('GlobalAlloc',2,(f,n)=>alloc(n));on('LocalFree',1,p=>{release(p);return 0;});
   calls({GlobalLock:1,EncodePointer:1,DecodePointer:1},p=>p);
-  on('TlsAlloc',0,()=>tls.push(0)-1);on('TlsSetValue',2,(i,v)=>{tls[i]=v;return 1;});
+  on('TlsAlloc',0,()=>tls.push(0)-1);on('TlsSetValue',2,(i,v)=>{if(i>=1088)return m.fail(87);tls[i]=v;put(0xb200+4*i,v);return 1;});
   on('TlsGetValue',1,i=>{m.lastError=0;return tls[i]||0;});
   on('InterlockedExchange',2,(p,v)=>{let old=get(p);put(p,v);return old;});
   on('InterlockedCompareExchange',3,(p,v,test)=>{let old=get(p);if(old===test)put(p,v);return old;});
@@ -139,7 +139,8 @@ function installUI(m){
     GetClipboardData:1,IsClipboardFormatAvailable:1,TranslateMessage:1,timeBeginPeriod:1,timeEndPeriod:1},0);
   m.winState=()=>({tls:m.tls,wnd,hooks,timers:[...timers],cursor:m.cursor,now:m.now(),width:m.width,height:m.height,events,messages:m.messages});
   m.restoreWin=s=>{
-    m.tls.splice(0,m.tls.length,...s.tls);wnd=s.wnd;Object.assign(hooks,s.hooks);if(s.events.length||s.messages)events.splice(0,events.length,...s.events);
+    m.tls.splice(0,m.tls.length,...s.tls);
+    m.tls.forEach((v,i)=>put(0xb200+4*i,v));wnd=s.wnd;Object.assign(hooks,s.hooks);if(s.events.length||s.messages)events.splice(0,events.length,...s.events);
     m.messages=s.messages||0;
     start=performance.now()-s.now+100000;
     for(const [key,v] of s.timers)timers.set(key,v);
