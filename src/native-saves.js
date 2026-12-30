@@ -5,6 +5,34 @@ export const directory='profiles/userprofile_ja2113/savedgames/';
 export const validName=name=>/^[a-z0-9_ -]{1,100}\.sav$/i.test(name);
 const menu={open:0x513380,close:0x513050,anySaves:0x461420,enable:0x508d40,button:0xc2e2b8};
 const scratch=0xd000;
+
+// In 7609 the Continue button checks the current page only. If there
+// are no saves on that page, find the first nonempty campaign slot.
+// The eight reserved slots precede SaveGame01.sav.
+export function firstSlot(m){
+  if(m.mem[0xc32f34])return -1;
+  const files=m.fs.dirs.get(directory.slice(0,-1));
+  let first=248;
+  if(files)for(const [name,f] of files){
+    if(f.size<0x52c)continue;
+    if(/^(?:quicksave|autosavegame\d+|autosavegameendturn\d+)\.sav$/.test(name))return 0;
+    const match=/^savegame(\d+)\.sav$/.exec(name);
+    if(match)first=Math.min(first,+match[1]+7);
+  }
+  return first<248?first:-1;
+}
+export function installSavePages(m){
+  m.fast(0x46147a,()=>{
+    if(firstSlot(m)>=0)return 0x46148b;
+    m.set('EAX',m.reg('EAX')&~255);return 0x46147c;
+  });
+  m.fast(0x464bd4,()=>{
+    const current=m.get(0xbd6158)|0,first=firstSlot(m);
+    const later=first>=m.word(0xc357dc)&&current<first;
+    m.set('EAX',later?first:current);
+    return 0x464bd9;
+  });
+}
 async function guest(m,fn,args){
   const regs=['EAX','ECX','EDX','EBP','ESP','ESI','EDI','EBX','EFLAGS'];
   const saved=regs.map(m.reg);

@@ -26,6 +26,11 @@ test('The sealed release boots and the game indexes a restored native slot',{
   try{
     machine.restore(menu);
     const start=machine.pc,oldEsp=machine.reg('ESP');
+    const buttons=machine.get(0x3a03208);
+    const button=machine.get(buttons+machine.get(0xc2e2b8)*4);
+    assert.equal(machine.get(button+0x64)&1,0);
+    await mountSlots(machine,[{name:'savegame20.sav',data:new Uint8Array(2048)}]);
+    assert.equal(machine.get(button+0x64)&1,1);
     const bytes=Uint8Array.of(1,3,5);
     await mountSlots(machine,[{name:'quicksave.sav',data:bytes}]);
     assert.equal(machine.pc,start);

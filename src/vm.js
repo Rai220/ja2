@@ -1,3 +1,4 @@
+import {installSavePages} from './native-saves.js';
 import {createHeap} from './heap.js';
 import {accelerate} from './accelerate.js';
 import {cuts} from './cuts.js';
@@ -161,6 +162,7 @@ export async function createMachine(exe,host){
       return 0x42f518;
     });
   }
+  installSavePages(m);
   if(host.accelerate!==false)accelerate(m);
   host.setup?.(m);
   function complete(ret,n,result){
