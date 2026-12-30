@@ -1,8 +1,42 @@
+// A sector has over half a million live allocations. While the AI plans
+// moves, repeatedly deleting and reinserting short-lived blocks in one
+// Map forces a rehash of that entire set. Keep one size per aligned block
+// start, allocating a page of metadata only for populated 64 KiB ranges.
+// Iteration is already in address order for snapshots and gap rebuilding.
+function blockSizes(base,limit){
+  const pages=[];
+  let count=0;
+  return {
+    get size(){return count;},
+    clear(){pages.length=0;count=0;},
+    get(p){
+      if(p&15)return;
+      return pages[p>>>16]?.[(p&65535)>>>4]||undefined;
+    },
+    set(p,n){
+      if(p<base||p+n>limit||!n||((p|n)&15))throw Error('Неверный блок памяти');
+      const page=pages[p>>>16]??=new Uint32Array(4096),i=(p&65535)>>>4;
+      if(!page[i])count++;
+      page[i]=n;
+    },
+    delete(p){
+      const page=pages[p>>>16],i=(p&65535)>>>4;
+      if(!(p&15)&&page?.[i]){page[i]=0;count--;}
+    },
+    *[Symbol.iterator](){
+      for(let j=base>>>16;j<pages.length;j++){
+        const page=pages[j];if(!page)continue;
+        for(let i=0;i<page.length;i++)if(page[i])yield [j*65536+i*16,page[i]];
+      }
+    }
+  };
+}
+
 // JA2 allocates many temporary buffers while loading a map or a save.
 // Keep exact size classes for the hot path, and split larger reusable gaps
 // before extending the heap. All guest addresses remain stable.
 export function createHeap(base,limit,memory){
-  const blocks=new Map(),free=new Map();
+  const blocks=blockSizes(base,limit),free=new Map();
   let brk=base,peak=base;
   const sizes=[];
   function lowerBound(n){
@@ -33,8 +67,7 @@ export function createHeap(base,limit,memory){
   function rebuild(end=brk){
     free.clear();sizes.length=0;
     let last=base;
-    for(const p of [...blocks.keys()].sort((a,b)=>a-b)){
-      const n=blocks.get(p);
+    for(const [p,n] of blocks){
       if(p<last||!n||p+n>end)throw Error('Неверная область памяти в сохранении');
       add(last,p-last);last=p+n;
     }

@@ -1,3 +1,4 @@
+import {createTactical} from './tactical.js';
 import {installSavePages} from './native-saves.js';
 import {createHeap} from './heap.js';
 import {accelerate} from './accelerate.js';
@@ -164,6 +165,9 @@ export async function createMachine(exe,host){
   }
   installSavePages(m);
   if(host.accelerate!==false)accelerate(m);
+  const tactical=gp>=0&&host.tactical?await createTactical(m,host.tactical,gp):null;
+  m.tactical=!!tactical;
+  refresh();
   host.setup?.(m);
   function complete(ret,n,result){
     set('ESP',reg('ESP')+4*(n+1));set('EAX',result??0);
@@ -202,10 +206,19 @@ export async function createMachine(exe,host){
   }
   function step(){
     if(!split)splitBlocks();
-    if(dirty){cpu.setExits([...stubs.keys(),...quick.keys()]);dirty=false;}
+    if(dirty){cpu.setExits([...stubs.keys(),...quick.keys(),...(tactical?.stops??[])]);dirty=false;}
     const before=pc;
-    pc=cpu.emu_start(pc,0,0,m.budget||0);
-    refresh();
+    // A translated call can return to a normal instruction, a registered
+    // host operation, or the interpreter. Keep the hot handoffs synchronous.
+    for(;;){
+      if(tactical?.has(pc)){
+        pc=tactical.run(pc);
+        if(quick.has(pc)||stubs.has(pc))break;
+      }
+      pc=cpu.emu_start(pc,0,0,m.budget||0);
+      refresh();
+      if(!tactical?.has(pc))break;
+    }
     if(quick.has(pc)){pc=quick.get(pc)();return;}
     if(m.budget&&!stubs.has(pc)){
       log('budget',hex(before),hex(pc),trace().slice(0,300));m.yield=true;return;

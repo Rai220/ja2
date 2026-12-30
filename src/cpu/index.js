@@ -1,4 +1,4 @@
-// Browser backend for the verified 32-bit Parkan modules. One private WASM
+// Browser backend for the verified 32-bit game. One private WASM
 // instance per game. No fetch, DOM access, or native APIs are required.
 import MUnicorn from './unicorn-x86.js';
 
@@ -7,7 +7,7 @@ export async function createCPU({wasm}={}) {
     const uc = new U.Unicorn(U.ARCH_X86,U.MODE_32);
     const engine = U.getValue(uc.handle_ptr,"*");
     const cell = U._malloc(8);
-    const regions = [], callbacks = [];
+    const regions = [], callbacks = [], allocations = [];
     const exits = new Map(), hooks = new Map();
     let last, closed=false;
     function check(status,stage) {
@@ -47,7 +47,12 @@ export async function createCPU({wasm}={}) {
         return at*4;
     }
     const cpu={
-        registers,hooks,memory:U.wasmMemory,malloc:n=>U._malloc(n),
+        registers,hooks,memory:U.wasmMemory,
+        malloc(n) {
+            const ptr=U._malloc(n);
+            if(ptr)allocations.push(ptr);
+            return ptr;
+        },
         getHeap(){return U.HEAPU8;},
         translate,
         find(addr) {
@@ -94,8 +99,8 @@ export async function createCPU({wasm}={}) {
             return U.getValue(cell,'i32')>>>0;
         },
         // Run fn before the instruction at addr. It may read and change the
-        // guest memory and the eight general registers. The translated modules
-        // call it too, see web/aot.js. Run tools/aot.py after adding a hook.
+        // guest memory and the eight general registers. Keep hooks that
+        // change behavior outside the translated routines.
         hook(addr,fn) {
             const pc=Number(addr)>>>0;
             if(cpu.translated && !cpu.translated.has(pc))
@@ -112,16 +117,19 @@ export async function createCPU({wasm}={}) {
             callbacks.push(uc.hook_add(U.HOOK_CODE,()=>fn(cpu),null,pc,pc));
         },
         // This WASM build omits uc_ctl. In the private guest copy only,
-        // place UD2 at each host stub. Unicorn leaves EIP at that address.
+        // use F1 (unsupported in this core) as a one-byte stop marker.
+        // Entry points after calls can be adjacent to other branch targets.
         // Unrelated invalid instructions remain fatal.
         setExits(addresses) {
-            for(const [addr,old] of exits)cpu.mem_write(addr,old);
+            const bytes=U.HEAPU8;
+            for(const [addr,old] of exits)bytes[translate(addr,1)]=old;
             exits.clear();
             for(const a of addresses){
                 const pc=Number(a)>>>0;
                 if(exits.has(pc))continue;
-                exits.set(pc,cpu.mem_read(pc,2));
-                cpu.mem_write(pc,[15,11]);
+                const at=translate(pc,1);
+                exits.set(pc,bytes[at]);
+                bytes[at]=0xf1;
             }
         },
         emu_start(addr,until=0,timeout=0,count=0) {
@@ -138,6 +146,7 @@ export async function createCPU({wasm}={}) {
             closed=true;
             for(const h of callbacks)uc.hook_del(h);
             uc.close();
+            for(const ptr of allocations)U._free(ptr);
             for(const m of regions)U._free(m.alloc);
             U._free(cell);
             U._free(uc.handle_ptr);

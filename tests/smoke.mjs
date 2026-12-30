@@ -18,12 +18,14 @@ test('The sealed release boots and the game indexes a restored native slot',{
   assert.ok(store.sound('speech/000_108.wav').ms>1000);
   assert.equal(store.sound('speech/186_108.ogg'),null);
   assert.equal(store.sound('npc_speech/159_084.ogg').ms,store.sound('npc_speech/159_084.wav').ms);
-  const [exe,menu]=await Promise.all([store.record(index.exe),store.record(index.menu)]);
+  assert.ok(index.aot?.chunks.length);
+  const [exe,menu,tactical]=await Promise.all([index.exe,index.menu,index.aot].map(info=>store.record(info)));
   const machine=await createMachine(exe,{
-    files:store.files,read:store.read,sound:store.sound,
+    tactical,files:store.files,read:store.read,sound:store.sound,
     pump(m){if(m.frames>=5)m.stop=true;}
   });
   try{
+    assert.equal(machine.tactical,true);
     machine.restore(menu);
     const start=machine.pc,oldEsp=machine.reg('ESP');
     const buttons=machine.get(0x3a03208);

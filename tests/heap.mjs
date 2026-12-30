@@ -43,3 +43,28 @@ test('Repeated save and load cycles do not grow the live heap',()=>{
     assert.equal(mem[live+80],71);
   }
 });
+test('Sparse block sizes survive a snapshot across page boundaries',()=>{
+  const {heap}=setup(0x80000);
+  const a=heap.alloc(65520);
+  const b=heap.alloc(32);
+  const c=heap.alloc(65536);
+  heap.release(b);
+  assert.equal(heap.blocks.get(b),undefined);
+  assert.equal(heap.blocks.get(c+1),undefined);
+  heap.release(c+4);
+  assert.equal(heap.blocks.size,2);
+  const end=heap.end,entries=[...heap.blocks];
+  heap.blocks.clear();
+  for(const [p,n] of entries.reverse())heap.blocks.set(p,n);
+  heap.rebuild(end);
+  assert.deepEqual([...heap.blocks],[[a,65536],[c,65536]]);
+  for(let i=0;i<5000;i++){
+    const p=heap.alloc(24,false);
+    assert.equal(p,b);
+    heap.release(p);
+  }
+  assert.equal(heap.end,end);
+  assert.equal(heap.blocks.size,2);
+  assert.throws(()=>heap.blocks.set(c+1,16),/блок/);
+  assert.throws(()=>heap.blocks.set(c,0),/блок/);
+});

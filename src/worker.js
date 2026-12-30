@@ -24,9 +24,12 @@ function ask(type,data,timeout){
     post(type,{...data,id});
   });
 }
+// guiCurrentScreen in the supported build. Keep the menu, strategic
+// screens and movie transitions on their original clock.
+const inCombatView=m=>m.get(0xbd5198)===5;
 function draw(s,m,force=false){
   const t=now();
-  if(!s||!force&&(t-lastFrame<15||outstanding>=2))return;
+  if(!s||!force&&(t-lastFrame<(inCombatView(m)?7:15)||outstanding>=2))return;
   lastFrame=t;
   const n=s.pitch*s.h;
   const old=frames.pop(),data=old?.byteLength===n?old:new ArrayBuffer(n);
@@ -92,8 +95,9 @@ function pump(m){
   // Only throttle WM_TIMER. Queued keyboard and mouse messages must be
   // delivered before the next update, even on a slow frame.
   if(boundary&&m.get(0x11effe9c)===0x113){
-    const wait=Math.min(28,Math.max(0,target-t));
-    target=Math.max(target,t)+1000/36;
+    const period=1000/(inCombatView(m)?60:36);
+    const wait=Math.min(period,Math.max(0,target-t));
+    target=t+wait+period;
     if(wait>0&&!m.events.length){lastYield=t+wait;return sleep(wait);}
   }
   if(t-lastYield>=13){lastYield=t;return sleep(0);}
@@ -102,13 +106,16 @@ async function boot(d){
   const index=d.index;
   key=d.key;
   const store=createStore(key,index,undefined,{limit:96*1024*1024});
-  const total=index.exe.chunks.length+(d.slot?0:index.menu.chunks.length);
+  const total=index.exe.chunks.length+(index.aot?.chunks.length??0)+(d.slot?0:index.menu.chunks.length);
   let done=0;
   const progress=()=>post('progress',{done:++done,total});
-  const [exe,snap]=await Promise.all([store.record(index.exe,progress),
-    d.slot?readSave(key,d.slot):store.record(index.menu,progress)]);
+  // A missing optional module or an older browser can still use the CPU.
+  const fast=index.aot&&store.record(index.aot,progress)
+    .then(bytes=>WebAssembly.compile(bytes)).catch(()=>null);
+  const [exe,snap,tactical]=await Promise.all([store.record(index.exe,progress),
+    d.slot?readSave(key,d.slot):store.record(index.menu,progress),fast]);
   machine=await createMachine(exe,{
-    files:store.files,read:store.read,sound:store.sound,frame:draw,prepare,audio,
+    tactical,files:store.files,read:store.read,sound:store.sound,frame:draw,prepare,audio,
     changed,pump,movie:video,message:text=>post('message',{text})
   });
   machine.restore(snap);
