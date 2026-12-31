@@ -1,7 +1,7 @@
 import {release} from '../release.js';
 import {importKey,keyPattern,unlock,createStore} from './storage.js';
 import {listSaves} from './saves.js';
-import {controls} from './keys.js';
+import {caption,controls,functionRow} from './keys.js';
 import {createDesk,slotTitle} from './desk.js';
 import {mixer} from './mixer.js';
 import {connectInput} from './input.js';
@@ -71,6 +71,29 @@ function icon(id,href,label){
 function gesture(){sound?.enable();}
 const playing=()=>ready&&!dialog&&!film&&!document.hidden;
 const bindings=controls();
+const fn=$('fn'),row=$('functionKeys');
+function showFunctions(open){
+  row.hidden=!open;
+  shell.classList.toggle('fn',open);
+  fn.setAttribute('aria-expanded',String(open));
+}
+for(const [i,physical] of functionRow.entries()){
+  const code='F'+(i+1);
+  const button=document.createElement('button'),label=document.createElement('small');
+  button.setAttribute('aria-label',code);
+  label.textContent=caption(physical);
+  button.append(code,label);
+  button.onclick=e=>releaseInput.functionKey(code,e);
+  row.append(button);
+}
+const fnPreference='ja2-7609-fn';
+try{showFunctions(localStorage.getItem(fnPreference)==='1');}catch{}
+fn.onclick=()=>{
+  if(!playing())return;
+  showFunctions(row.hidden);
+  try{localStorage.setItem(fnPreference,row.hidden?'0':'1');}catch{}
+  canvas.focus({preventScroll:true});
+};
 const desk=createDesk({
   controls:bindings,load:launch,
   back(from){
@@ -91,7 +114,7 @@ function openDesk(page){
   desk.open(page,from);
 }
 const releaseInput=connectInput({canvas,send,playing,gesture,controls:bindings,help:()=>openDesk('help'),
-  mapHeight:()=>mapHeight,right:$('right'),hand:$('hand'),escape:()=>{
+  mapHeight:()=>mapHeight,fnMode:()=>!row.hidden,right:$('right'),hand:$('hand'),escape:()=>{
   if(desk.visible)return;
   if(film)endFilm(true);else if(ready&&dialog)resume();
 }});

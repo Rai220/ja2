@@ -6,7 +6,8 @@ button{color:inherit;background:none;font:inherit;cursor:pointer;border:0}
 button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 button:disabled{opacity:.42;cursor:wait}
 button svg,#locked{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;width:19px;height:19px;flex:none}
-#shell{width:min(100%,calc((100vh - var(--bar) - var(--edge))*4/3));width:min(100%,calc((100dvh - var(--bar) - var(--edge))*4/3));padding-bottom:var(--edge);position:relative}
+#shell{container-type:inline-size;--keys:0px;width:min(100%,calc((100vh - var(--bar) - var(--edge) - var(--keys))*4/3));width:min(100%,calc((100dvh - var(--bar) - var(--edge) - var(--keys))*4/3));padding-bottom:var(--edge);position:relative}
+#shell.fn{--keys:46px}
 #viewport{position:relative;aspect-ratio:4/3;isolation:isolate;background:#030402;cursor:default}
 #viewport.game-cursor{cursor:none}
 #viewport[data-map]::before{content:"";position:absolute;inset:-24px -24px 20%;z-index:-1;touch-action:none}
@@ -31,6 +32,15 @@ nav button:hover,nav button:focus-visible,nav button[aria-pressed=true]{color:va
 nav button:active{background:#37372d}
 .spacer{flex:1}
 .touch{display:none}
+#fn{font-weight:650;font-size:15px}
+#fn[aria-expanded=true]{background:var(--gold);color:#191a11}
+#functionKeys{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));height:var(--keys);gap:4px;padding:5px;background:#121410;border-top:1px solid #36372b}
+#functionKeys button{display:flex;align-items:center;justify-content:center;gap:6px;padding:0;border:1px solid #484b3b;border-bottom-width:2px;border-radius:4px;background:#25281e;font-size:14px;font-weight:600;touch-action:manipulation}
+#functionKeys button:is(:hover,:focus-visible){background:#383c2d;color:var(--gold);border-color:#91825c}
+#functionKeys button:active{background:var(--gold);color:#191a11}
+#functionKeys small{display:none;min-width:16px;padding:1px 0;border-radius:3px;background:#151711;color:var(--gold);font:12px/14px Consolas,monospace}
+#viewport[data-map]+#functionKeys small{display:inline}
+#functionKeys button:active small{background:#0001;color:inherit}
 #cover{position:fixed;inset:0;display:grid;place-items:center;padding:14px;overflow:auto;background:radial-gradient(ellipse at center,#1a1d15,#0b0d09 65%,#080907)}
 #cover.overlay{background:rgba(3,4,3,.78)}
 #panel{padding:22px;width:min(100%,380px);text-align:center}
@@ -74,8 +84,10 @@ progress:not([value]){animation:breathe 1.3s ease infinite alternate}
 #choices button{overflow-wrap:anywhere}
 #help{color:var(--gold)}
 #hand[aria-pressed=true]{color:#191a11;background:var(--gold)}
-@media(max-width:770px),(max-height:615px){nav button{padding-inline:7px;gap:6px}}
-@media(max-width:660px),(max-height:550px){nav button span{display:none}}
+@container (max-width:830px){nav button{padding-inline:7px;gap:6px}}
+@container (max-width:710px){nav button span{display:none}}
+@container (min-width:710px){#functionKeys button:is(:nth-child(5),:nth-child(9)){margin-left:5px}}
+@container (min-width:561px) and (max-width:710px){#functionKeys button{gap:2px;font-size:13px}}
 #desk{
   color:var(--text);background:#151712;border:1px solid #62634c;border-radius:6px;
   width:min(676px,96vw);height:min(602px,94vh);height:min(602px,94dvh);
@@ -184,5 +196,19 @@ progress:not([value]){animation:breathe 1.3s ease infinite alternate}
   #desk #actions:has(.saveName){flex-wrap:wrap}
   #desk #actions:has(.saveName) .primary{flex:1}
 }
-@media(max-width:365px){nav{gap:0;padding-inline:1px}nav button{padding:0 4px;min-width:30px}}
-@media(max-height:480px) and (orientation:landscape){nav button{min-height:28px;padding:0 4px}nav{overflow-y:auto}}
+@media(max-width:560px),(max-height:510px){
+  #shell.fn{--keys:92px}
+  #functionKeys{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:430px){
+  nav{padding-inline:1px;gap:0}
+  nav button{min-width:0;flex:1;padding:0 2px;font-size:12px}
+  .spacer{display:none}
+}
+@media(max-height:480px) and (orientation:landscape){
+  nav{overflow-y:auto}
+  nav button{min-height:24px;padding:0 4px}
+  #shell.fn{width:min(calc(100% - 152px),calc((100dvh - var(--edge))*4/3))}
+  #functionKeys{position:absolute;top:0;right:100%;width:76px;height:100%;grid-template-columns:repeat(2,minmax(0,1fr));padding:4px;gap:3px;border:0}
+  #functionKeys button{font-size:12px;flex-direction:column;gap:1px}
+}

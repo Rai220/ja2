@@ -11,6 +11,7 @@ const special={
   Home:[36,'Home'],End:[35,'End']
 };
 const letters='QWERTYUIOPASDFGHJKLZXCVBNM',ru='ЙЦУКЕНГШЩЗФЫВАПРОЛДЯЧСМИТЬ';
+export const functionRow=[...Array.from('1234567890',d=>'Digit'+d),'Minus','Equal'];
 for(const c of letters)special['Key'+c]=[c.charCodeAt(0),c];
 for(let i=0;i<10;i++){
   special['Digit'+i]=[48+i,String(i)];

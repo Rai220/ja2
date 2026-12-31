@@ -1,4 +1,4 @@
-import {virtualKey} from './keys.js';
+import {functionRow,virtualKey} from './keys.js';
 
 // Use the physical PC keys for game shortcuts on both Russian and Latin layouts.
 const rows=[
@@ -14,10 +14,12 @@ const scans={ControlRight:285,AltRight:312,ArrowUp:328,ArrowDown:336,ArrowLeft:3
   Home:327,End:335,PageUp:329,PageDown:337,Insert:338,Delete:339,NumpadEnter:284,NumpadDivide:309};
 for(const [n,names] of rows)names.split(' ').forEach((s,i)=>scans[s]=n+i);
 export function keyInfo(e,code=e.code){
-  const vk=virtualKey(code)||e.keyCode;
+  // F11/F12 remain browser shortcuts on a real keyboard. Only the Fn
+  // row sends them to JA2, so they aren't assignable physical keys.
+  const vk=code==='F11'?122:code==='F12'?123:virtualKey(code)||e.keyCode;
   return {type:'key',vk,scan:scans[code]||0};
 }
-export function connectInput({canvas,send,playing,gesture,escape,right,hand,mapHeight=()=>0,controls,help}){
+export function connectInput({canvas,send,playing,gesture,escape,right,hand,mapHeight=()=>0,controls,help,fnMode=()=>false}){
   const surface=canvas.parentElement;
   const held=new Map(),buttons=new Map();
   let point={x:400,y:300},altClick=false,pickup=false,reset;
@@ -107,6 +109,22 @@ export function connectInput({canvas,send,playing,gesture,escape,right,hand,mapH
     stopScroll();
   }
   release.cancelHand=()=>setHand(false);
+  function resolve(e,code){
+    // Preserve JA2's modifier shortcuts, and normal typing on the laptop.
+    if(!mapHeight()||e.ctrlKey||e.altKey||e.shiftKey)return keyInfo(e,code);
+    const index=fnMode()?functionRow.indexOf(code):-1;
+    if(index!==-1)code='F'+(index+1);
+    return keyInfo(e,controls?controls.action(code):code);
+  }
+  release.functionKey=(code,e)=>{
+    if(!playing())return;
+    gesture();setHand(false);
+    const key=resolve(e,code);
+    if(![...held.values()].some(k=>k.vk===key.vk)){
+      send({...key,down:true});send({...key,down:false});
+    }
+    canvas.focus({preventScroll:true});
+  };
   window.addEventListener('blur',release);
   window.addEventListener('keydown',e=>{
     if(!playing()){
@@ -119,9 +137,7 @@ export function connectInput({canvas,send,playing,gesture,escape,right,hand,mapH
     if(help&&mapHeight()&&e.key==='?'&&!e.ctrlKey&&!e.altKey){
       e.preventDefault();if(!e.repeat)help();return;
     }
-    // Preserve JA2's modifier shortcuts, and normal typing on the laptop.
-    const remap=controls&&mapHeight()&&!e.ctrlKey&&!e.altKey&&!e.shiftKey;
-    const key=keyInfo(e,remap?controls.action(e.code):e.code);if(!key.vk)return;
+    const key=resolve(e,e.code);if(!key.vk)return;
     e.preventDefault();
     if(e.repeat)return;
     gesture();held.set(e.code,key);send({...key,down:true});
