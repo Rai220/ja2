@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createPacer} from '../src/pacing.js';
+import {installWindows} from '../src/windows.js';
 
 function clock(hz){
   let time=0,callback,timeout;
@@ -67,4 +68,58 @@ test('Pause, resume and manual saves can interrupt both kinds of wait',async()=>
   c.pump(true,false);c.advance(2);
   wait=c.pump(true,false);c.fire();await wait;
   assert.ok(Math.abs(c.now()-start-1000/36)<0.001);
+});
+
+function gameTimer(c,tactical=true){
+  const api={},memory=new Map();
+  let ticks=0;
+  const m={host:{},pending:[],calls(){},write(){},log(){},reg(){},set(){},
+    get:p=>memory.get(p)??0,put:(p,v)=>memory.set(p,v),
+    install(name,n,fn){api[name]=fn;},
+    invoke(fn,args,done){if(fn===42)ticks++;done?.();}
+  };
+  installWindows(m);
+  m.now=c.now;
+  m.put(0xbd5198,tactical?5:15);
+  m.put(4,123);api.RegisterClassA(0);
+  m.put(8,0x113);
+  api.timeSetEvent(8,0,42,0,1);
+  function step(video=false){
+    if(video)m.videoTick();else api.DispatchMessageA(4);
+    while(m.pending.length)m.pending.shift()();
+    return ticks;
+  }
+  return step;
+}
+
+test('Tactical timer keeps the same 8 ms intervals across refresh rates and frame presents',async()=>{
+  for(const hz of [60,75,90,120,144,165,240]){
+    const c=clock(hz),step=gameTimer(c);
+    for(let i=0;i<=600;i++){
+      const wait=c.pump();
+      while(c.pending())c.fire();
+      await wait;
+      assert.equal(step(),Math.floor(c.now()/8),hz+' Hz at frame '+i);
+      c.advance(2);step(true);
+    }
+  }
+});
+
+test('Tactical timer caps catch-up after stalls and leaves menu cadence unchanged',()=>{
+  const c=clock(60),step=gameTimer(c);
+  c.advance(500);
+  assert.equal(step(),8);
+  assert.equal(step(),8);
+  c.advance(8);
+  assert.equal(step(),9);
+  c.advance(500);
+  assert.equal(step(true),10);
+  assert.equal(step(),17);
+  assert.equal(step(),17);
+  const menu=gameTimer(c,false);
+  c.advance(27);
+  assert.equal(menu(),3);
+  c.advance(5);
+  assert.equal(menu(true),3);
+  assert.equal(menu(),4);
 });

@@ -16,41 +16,67 @@ export function keyInfo(e){
   const vk=/^Key[A-Z]$/.test(code)?code.charCodeAt(3):/^Digit[0-9]$/.test(code)?code.charCodeAt(5):e.keyCode;
   return {type:'key',vk,scan:scans[code]||0};
 }
-export function connectInput({canvas,send,playing,gesture,escape,right}){
+export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight=()=>0}){
+  const surface=canvas.parentElement;
   const held=new Map(),buttons=new Map();
-  let point={x:400,y:300},altClick=false;
+  let point={x:400,y:300},altClick=false,reset;
   const down=[513,519,516],up=[514,520,517];
   function map(e){
+    clearTimeout(reset);
     const r=canvas.getBoundingClientRect();
-    const x=Math.floor((e.clientX-r.left)*canvas.width/r.width);
-    const y=Math.floor((e.clientY-r.top)*canvas.height/r.height);
-    return {x:Math.min(canvas.width-1,Math.max(0,x)),y:Math.min(canvas.height-1,Math.max(0,y))};
+    const w=canvas.width,h=canvas.height,bottom=mapHeight();
+    let x=Math.min(w-1,Math.max(0,Math.floor((e.clientX-r.left)*w/r.width)));
+    let y=Math.min(h-1,Math.max(0,Math.floor((e.clientY-r.top)*h/r.height)));
+    // JA2 checks only the outermost 2–5 pixels. Allow for jitter
+    // between button down and button up without snapping HUD buttons.
+    if(bottom&&y<bottom){
+      const band=e.pointerType==='touch'?24:15;
+      if(x<band+(point.x===0?6:0))x=0;
+      else if(w-x<=band+(point.x===w-1?6:0))x=w-1;
+      if(y<band+(point.y===0?6:0))y=0;
+      // South is triggered at the bottom of the screen. Also let
+      // players target it above the portraits, where JA2 draws it.
+      else if(bottom-y<=band+(point.y===h-1?6:0))y=h-1;
+    }else if(bottom&&h-y<=5)y=h-1;
+    return {x,y};
   }
   function mouse(msg,data=0){send({type:'mouse',msg,...point,data});}
-  function move(e){point=map(e);mouse(512);}
+  function move(e){
+    const next=map(e);
+    if(e.type==='pointermove'&&next.x===point.x&&next.y===point.y&&mapHeight())return;
+    point=next;mouse(512);
+  }
+  function stopScroll(){
+    clearTimeout(reset);
+    const x=Math.min(canvas.width-20,Math.max(20,point.x));
+    const y=Math.min(canvas.height-20,Math.max(20,point.y));
+    if(x!==point.x||y!==point.y){
+      point={x,y};send({type:'mouse',msg:512,x,y,release:true});
+    }
+  }
   function mode(value){right.setAttribute('aria-pressed',String(altClick=value));}
   right.onclick=()=>mode(!altClick);
-  canvas.oncontextmenu=e=>e.preventDefault();
-  canvas.onpointermove=e=>{if(playing()&&e.isPrimary)move(e);};
-  canvas.onpointerdown=e=>{
+  surface.oncontextmenu=e=>{if(playing())e.preventDefault();};
+  surface.addEventListener('pointermove',e=>{if(playing()&&e.isPrimary)move(e);},true);
+  surface.onpointerdown=e=>{
     if(!playing()||!e.isPrimary||e.button>2)return;
     e.preventDefault();gesture();canvas.focus({preventScroll:true});
-    canvas.setPointerCapture(e.pointerId);
+    surface.setPointerCapture(e.pointerId);
     move(e);
     const which=altClick||e.ctrlKey&&e.pointerType==='touch'?2:e.button;
     if(altClick)mode(false);
     buttons.set(e.pointerId,which);mouse(down[which]);
   };
-  canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+  surface.onpointerup=surface.onpointercancel=surface.onlostpointercapture=e=>{
     if(!buttons.has(e.pointerId))return;
     if(e.type==='pointerup')point=map(e);
     mouse(up[buttons.get(e.pointerId)]);buttons.delete(e.pointerId);
+    if(e.type!=='pointerup')stopScroll();
+    // Leave time for JA2 to process the tap before moving off the edge.
+    else if(e.pointerType==='touch')reset=setTimeout(stopScroll,120);
   };
-  canvas.onpointerleave=e=>{
-    if(playing()&&!buttons.size&&e.pointerType==='mouse'){
-      // Stop edge scrolling when the pointer leaves the play area.
-      point={x:Math.min(canvas.width-20,Math.max(20,point.x)),y:Math.min(canvas.height-20,Math.max(20,point.y))};mouse(512);
-    }
+  surface.onpointerleave=e=>{
+    if(playing()&&!buttons.size&&e.pointerType!=='touch')stopScroll();
   };
   canvas.addEventListener('wheel',e=>{
     if(!playing()||e.ctrlKey||!e.deltaY)return;
@@ -61,6 +87,7 @@ export function connectInput({canvas,send,playing,gesture,escape,right}){
     held.clear();
     for(const button of buttons.values())mouse(up[button]);
     buttons.clear();
+    stopScroll();
   }
   window.addEventListener('blur',release);
   window.addEventListener('keydown',e=>{

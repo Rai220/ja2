@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import {randomBytes,createCipheriv,createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
-import {paths,exeFile} from './local.mjs';
+import {paths,exeFile,root} from './local.mjs';
 const read=f=>fs.readFileSync(f);
 const json=f=>JSON.parse(read(f));
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -133,6 +133,24 @@ function movies(){
   }
   return out;
 }
+// Keep prefetch hints in the sealed index. JA2 still chooses the
+// actual map, including alternate and underground maps.
+function sectorGroups({mapping}){
+  const result={};
+  const [path,,spans]=mapping.find(([name])=>name.toLowerCase()==='data/maps.slf');
+  const archive=read(root+'/'+path),count=archive.readUInt32LE(512);
+  for(let i=archive.length-count*280;i<archive.length;i+=280){
+    const name=archive.toString('latin1',i,i+256).split('\0')[0].toLowerCase();
+    if(!/^[a-p]\d{1,2}\.dat$/.test(name))continue;
+    const start=archive.readUInt32LE(i+256),end=start+archive.readUInt32LE(i+260);
+    result[name.slice(0,-4)]=spans.filter(([pos,n])=>pos<end&&pos+n>start).map(s=>s[2]);
+  }
+  for(const [path,,parts] of mapping){
+    const match=/^data(?:-1\.13)?\/maps\/([a-p]\d{1,2})\.dat$/.exec(path.toLowerCase());
+    if(match&&parts?.length)result[match[1]]=parts.map(s=>s[2]);
+  }
+  return result;
+}
 function component(name,make){
   const file='_work/'+name+'-manifest.json';
   if(!process.argv.includes('--quick')||process.argv.includes('--'+name)||!fs.existsSync(file)){
@@ -148,7 +166,7 @@ const exe=read(exeFile);
 if(hash(exe)!=='ba3ab5f2b6a403832fa6a9de343fb773c8aed7a8cc66a69456dfa550c17f34b0')throw Error('Wrong build');
 const manifest={version:1,exe:record(exe),menu:record(read('_work/menu.snap')),
   files:component('files',files),audio:component('audio',audio),movies:component('movies',movies)};
-if(fs.existsSync('_work/hot.json'))manifest.hot=json('_work/hot.json');
+if(fs.existsSync('_work/hot.json'))manifest.hot={...json('_work/hot.json'),maps:sectorGroups(manifest.files)};
 if(fs.existsSync('_work/aot.wasm'))manifest.aot=record(read('_work/aot.wasm'));
 const raw=Buffer.from(JSON.stringify(manifest));
 const id=cipher(gzipSync(raw,{level:7}),'index');

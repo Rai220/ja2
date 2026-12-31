@@ -5,9 +5,24 @@ import {randomBytes} from 'node:crypto';
 import {importKey,seal,open,unlock,createStore,gzip} from '../src/storage.js';
 import {normalize,installFiles} from '../src/files.js';
 import {keyInfo} from '../src/input.js';
-import {combatLoader,resumeGroups} from '../src/combat.js';
+import {combatLoader,resumeGroups,exitGroups} from '../src/combat.js';
 
 const makeKey=()=>importKey(randomBytes(32).toString('base64url'));
+test('Exit clicks warm the adjacent surface sector, skipping HUD clicks and underground travel',()=>{
+  const p=0x4688b00;
+  const mem={0xbd5198:5,0x9b05e8:0,0x4687ee8:p,0xe2613ec:480,
+    [p+0x28]:1,[p+0x398]:9,[p+0x39a]:1};
+  const get=a=>mem[a]??0;
+  const m={mem,get,word:get,fs:{files:new Map([['data/loadscreens.slf',{spans:[[9800000,700000,213]]}]])}};
+  const maps={a8:[246],a10:[243],b9:[12,13]};
+  assert.deepEqual(exitGroups(m,maps,799,177),[243,213]);
+  assert.deepEqual(exitGroups(m,maps,0,177),[246]);
+  assert.deepEqual(exitGroups(m,maps,410,599),[12,13]);
+  assert.equal(exitGroups(m,maps,799,520),undefined);
+  assert.equal(exitGroups(m,maps,410,0),undefined);
+  mem[p+0x39c]=1;
+  assert.equal(exitGroups(m,maps,799,177),undefined);
+});
 test('Only a complete canonical key opens the authenticated index',async()=>{
   const text=randomBytes(32).toString('base64url');
   for(const bad of ['',text+'=',text.slice(0,-1),text.slice(0,-1)+'b'])await assert.rejects(importKey(bad));
@@ -61,7 +76,8 @@ test('Combat preloading follows active mercs and reuses encrypted voice groups',
   screen=5;warm();warm();
   assert.deepEqual(groups,[[1]]);
   assert.equal(voices.length,1);
-  assert.equal(voices[0].length,3);
+  assert.equal(voices[0].length,4);
+  assert.equal(voices[0].at(-1),'speech/004_065.wav');
   assert.ok(voices[0].every(path=>path.includes('/004_')));
   await Promise.all([s.warmVoices(voices[0]),s.warmVoices(voices[0])]);
   assert.deepEqual([...await s.track('speech/004_001.wav')],[5,6]);

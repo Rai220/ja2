@@ -22,6 +22,30 @@ export function resumeGroups(files){
     .flatMap(f=>f.spans?.map(span=>span[2])??[]);
 }
 
+// Preload only on an exit click, using the selected merc's surface sector.
+export function exitGroups(m,maps,x,y){
+  if(!maps||!inCombatView(m))return;
+  const id=m.word(0x9b05e8);
+  if(id<m.mem[0x4687c54]||id>m.mem[0x4687c55]||id>=254)return;
+  const p=m.get(0x4687ee8+4*id);
+  if(!p||!m.mem[p+0x28]||m.mem[p+0x39c])return;
+  let col=m.word(p+0x398),row=m.word(p+0x39a);
+  if(y===0)row--;
+  else if(y===599)row++;
+  else if(y>=m.word(0xe2613ec))return;
+  else if(x===0)col--;
+  else if(x===799)col++;
+  else return;
+  const groups=maps[String.fromCharCode(96+row)+col];
+  if(!groups)return;
+  // The first exit to eastern Omerta also needs the daytime loading screen.
+  if(row===1&&(col===9||col===10)){
+    const screen=m.fs.files.get('data/loadscreens.slf')?.spans?.find(([a,n])=>a<=9854721&&a+n>9854721);
+    if(screen)return [...groups,screen[2]];
+  }
+  return groups;
+}
+
 // Byte ranges in ANIMS.SLF for the three human animation sets in this
 // release. Prioritize doors, then warm the full range for each active
 // model. Hit reactions and idle animations are chosen at random.
@@ -73,6 +97,8 @@ export function combatLoader(m,warmFiles,warmVoices){
       add('mercedt/'+id+'.edt');
       voices.push('speech/'+id+'_001.wav','battlesnds/'+id+'_attn.wav','battlesnds/'+id+'_ok1.wav');
     }
+    // Queue victory lines after every squad member's first-contact cues.
+    for(const id of members)voices.push('speech/'+id+'_065.wav');
     if(voices.length)warmVoices(voices);
     add('npcdata/civ37.edt');
     add('interface.slf',5387234); // POPUPBUTTONS.STI

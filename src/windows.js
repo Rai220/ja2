@@ -1,4 +1,5 @@
 import {ansi,asString,hex} from './vm.js';
+import {inCombatView} from './combat.js';
 
 export function installWindows(m) {
   const {install:on,calls,alloc,release,resize,get,put,pw,str,write,log,host}=m;
@@ -188,10 +189,13 @@ function installUI(m){
   }
   // Some transitions poll their clock while flipping the front buffer,
   // without returning to GetMessage. Keep the multimedia timer running.
+  const maxTicks=8;
   m.videoTick=()=>{
     const mm=timers.get(42),time=m.now();
     if(!mm?.fn||time-mm.at<mm.delay)return;
-    mm.at=time;
+    // A tactical frame can present between two WM_TIMER messages. Charge
+    // this callback once and leave the rest for the next dispatch.
+    mm.at=inCombatView(m)?Math.max(mm.at+mm.delay,time-(maxTicks-1)*mm.delay):time;
     put(0x3a6c604,time-get(0x3a6c608));
     m.pending.push(()=>{
       const regs=['EAX','ECX','EDX','EFLAGS'],saved=regs.map(m.reg);
@@ -231,8 +235,12 @@ function installUI(m){
         return m.invoke(hooks[7],[0,msg,arg]);
       }
       if(msg!==0x113||!mm?.fn)return dispatch();
-      const time=m.now(),ticks=Math.min(8,Math.max(1,Math.floor((time-mm.at)/mm.delay)));
-      mm.at=time;
+      const time=m.now(),tactical=inCombatView(m);
+      const due=Math.floor((time-mm.at)/mm.delay);
+      // Keep sub-tick time across tactical frames. A fast refresh (or a
+      // recent present) can leave no ticks due. Drop long stalls as before.
+      const ticks=Math.min(maxTicks,Math.max(tactical?0:1,due));
+      mm.at=tactical&&due<=maxTicks?mm.at+ticks*mm.delay:time;
       let left=ticks;
       function advance(){
         if(left-->0)m.invoke(mm.fn,[42,0,mm.data,0,0],advance);

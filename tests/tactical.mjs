@@ -8,6 +8,7 @@ import {crc32} from 'node:zlib';
 import {release} from '../release.js';
 import {importKey,unlock,createStore} from '../src/storage.js';
 import {createMachine} from '../src/vm.js';
+import {createSession} from '../src/worker.js';
 
 const keyFile='_private/key';
 const enabled=file=>fs.existsSync(keyFile)&&fs.existsSync(file);
@@ -135,6 +136,41 @@ test('A runner can collapse, recover at rest, stand and move again in real time'
 });
 
 if(process.env.JA2_REPLAY){
+  test('An instant edge tap followed by confirmation transfers the squad from A9 to A10',{
+    skip:!enabled('_work/atEast.snap'),timeout:90000
+  },async()=>{
+    const {store,exe,bytes,snap,initial}=await fixture('_work/atEast.snap');
+    let tick=0,session;
+    function tap(x,y){
+      for(const msg of [512,513,514])session.input({type:'mouse',msg,x,y});
+    }
+    const m=await createMachine(exe,{
+      files:store.files,read:store.read,sound:store.sound,tactical:bytes,
+      pump(m){
+        if(m.pc!==0x521cbd||m.get(0x11effe9c)!==0x113||m.events.length)return;
+        session.tick();
+        tick++;
+        if(tick===10)tap(799,177);
+        if(tick===20)session.input({type:'mouse',msg:512,x:780,y:177,release:true});
+        if(tick===50)session.input({type:'mouse',msg:512,x:360,y:232});
+        if(tick===65)tap(360,232);
+        if(tick===600)m.stop=true;
+      }
+    });
+    try{
+      m.restore(snap);
+      m.now=()=>initial.host.now+15*(m.frames||0)+3*tick;
+      session=createSession(m);
+      const p=0x4688b00;
+      assert.equal(m.word(p+0x398),9);
+      await m.run();
+      assert.equal(m.word(p+0x398),10);
+      assert.equal(m.word(p+0x39a),1);
+      assert.equal(m.mem[p+0x28],1);
+      assert.equal(m.get(0xbd5198),5);
+    }finally{m.cpu.close();}
+  });
+
   compare('Combat, weapon fire and turn changes match the CPU','_work/gameSave.snap',2218,[
     move(25,238,160),...click(45,238,160),...click(58,238,160),
     move(191,370,190),move(311,0,150),move(341,238,200),...click(371,434,318),
