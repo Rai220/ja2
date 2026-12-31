@@ -1,6 +1,18 @@
 // Offsets refer to the same 7609ru+fix build as the CPU module.
 export const inCombatView=m=>m.get(0xbd5198)===5;
 
+// At 100% an exhausted, normally equipped merc recovers only 0.75 points
+// per five-second update. 700% reaches the 10-point wake threshold in two
+// recovery updates. JA2 still decides who can recover and when to get up.
+export const realTimeBreathRecovery=700;
+
+// Old snapshots contain a parsed APBPConstants.ini. Native loads and new
+// campaigns instead read the same setting from the packaged file.
+export function restoreBreathSettings(m){
+  const realTimeRecovery=0xbd64b6; // BP_RT_BREATH_RECOVER_MODIFIER
+  if(m.word(realTimeRecovery)===100)m.pw(realTimeRecovery,realTimeBreathRecovery);
+}
+
 // Start the three first-frame requests in parallel with snapshot decoding.
 // A restored battle needs the turn bar before the first update can finish.
 const firstFrame=new Set(['data-1.13/scripts/overhead.lua',

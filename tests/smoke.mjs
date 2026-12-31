@@ -15,6 +15,10 @@ test('The sealed release boots and the game indexes a restored native slot',{
   const index=await unlock(key,release,load);
   const store=createStore(key,index,load);
   assert.ok(!store.files.some(f=>/^data-ub(?:\/|$)/i.test(f.path)));
+  const apbp=store.files.find(f=>f.path.toLowerCase()==='data-1.13/apbpconstants.ini');
+  const ini=Buffer.from(await store.read(apbp,0,apbp.size)).toString('latin1');
+  assert.match(ini,/^BP_RT_BREATH_RECOVER_MODIFIER\s*=\s*700\b/m);
+  assert.match(ini,/^BP_RT_BREATH_DEDUCT_MODIFIER\s*=\s*125\b/m);
   assert.ok(store.sound('speech/000_108.wav').ms>1000);
   assert.equal(store.sound('speech/186_108.ogg'),null);
   assert.equal(store.sound('npc_speech/159_084.ogg').ms,store.sound('npc_speech/159_084.wav').ms);
@@ -27,6 +31,8 @@ test('The sealed release boots and the game indexes a restored native slot',{
   try{
     assert.equal(machine.tactical,true);
     machine.restore(menu);
+    assert.equal(machine.word(0xbd64b6),700); // Real-time breath recovery
+    assert.equal(machine.word(0xbd64b8),125); // Movement cost
     const start=machine.pc,oldEsp=machine.reg('ESP');
     const buttons=machine.get(0x3a03208);
     const button=machine.get(buttons+machine.get(0xc2e2b8)*4);

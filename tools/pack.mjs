@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import {randomBytes,createCipheriv,createHash} from 'node:crypto';
 import {gzipSync} from 'node:zlib';
-import {config,paths,exeFile} from './local.mjs';
+import {paths,exeFile} from './local.mjs';
 const read=f=>fs.readFileSync(f);
 const json=f=>JSON.parse(read(f));
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -78,8 +78,7 @@ function files(){
     const spans=[];
     mapping.push([f.path,f.size,spans]);
     if(/\.(wav|mp3|ogg|smk|bik|log|sfk)$/i.test(name)||name.startsWith('multiplayer/')||name.includes('error_report.'))continue;
-    let b=read(f.source);
-    if(name==='ja2.ini'){b=config(b);mapping.at(-1)[1]=b.length;}
+    const b=f.data??read(f.source);
     if(name.endsWith('.slf')){
       const ranges=slf(b,/\/(speech|npc_speech|battlesnds|music|ambient|intro|sounds)\.slf$/.test(name));
       if(ranges){

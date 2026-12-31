@@ -63,20 +63,37 @@ export function installGraphics(m){
     const w=dr-dx,h=db-dy,sw=r-x,sh=b-y;
     if(w<=0||h<=0)return 0;
     const left=Math.max(dx,0),right=Math.min(dr,dst.w);
-    if(right<=left)return 0;
-    for(let i=Math.max(0,dy);i<Math.min(db,dst.h);i++){
+    const top=Math.max(0,dy),bottom=Math.min(db,dst.h);
+    if(right<=left||bottom<=top)return 0;
+    let first=top,stop=bottom,step=1,source=pixels,base=0;
+    const rows=src&&!key&&sw===w&&x+left>=dx&&x+right-dx<=src.w;
+    // Scrolling moves the viewport inside the same DirectDraw surface.
+    // copyWithin handles overlap within a row. A downward move must also
+    // read the bottom rows first or each strip overwrites the next one.
+    if(src&&src.addr<dst.addr+dst.pitch*dst.h&&dst.addr<src.addr+src.pitch*src.h){
+      if(rows&&sh===h&&src.pitch===dst.pitch){
+        if(dst.addr+dy*dst.pitch+2*dx>src.addr+y*src.pitch+2*x){
+          first=bottom-1;stop=top-1;step=-1;
+        }
+      }else{
+        // A scaled or color-keyed blit can revisit any source pixel.
+        base=src.addr>>>1;
+        source=pixels.slice(base,base+((src.pitch*src.h)>>>1));
+      }
+    }
+    for(let i=first;i!==stop;i+=step){
       const d=((dst.addr+dst.pitch*i)>>>1)+left;
       if(!src){pixels.fill(fill,d,d+right-left);continue;}
       const sy=y+Math.floor((i-dy)*sh/h);
       if(sy<0||sy>=src.h)continue;
       const a=((src.addr+sy*src.pitch)>>>1)+x;
-      if(!key&&sw===w&&x+left>=dx&&x+right-dx<=src.w){
+      if(rows&&source===pixels){
         pixels.copyWithin(d,a+left-dx,a+right-dx);
       }else{
         for(let j=left;j<right;j++){
           const sx=Math.floor((j-dx)*sw/w);
           if(sx+x<0||sx+x>=src.w)continue;
-          const color=pixels[a+sx];
+          const color=source[a+sx-base];
           if(!key||color!==src.key)pixels[d+j-left]=color;
         }
       }

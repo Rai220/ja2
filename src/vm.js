@@ -1,4 +1,5 @@
 import {createTactical} from './tactical.js';
+import {restoreBreathSettings} from './combat.js';
 import {installSavePages} from './native-saves.js';
 import {createHeap} from './heap.js';
 import {accelerate} from './accelerate.js';
@@ -138,6 +139,7 @@ export async function createMachine(exe,host){
     for(;i<hd;i++){mem.set(b.subarray(p,p+4096),words[i]);p+=4096;}
     m.lastError=state.err;regs.forEach((k,i)=>set(k,state.regs[i]));
     m.restoreWin(state.host);m.fs.restore(state.files,b.subarray(p));m.restoreGraphics(state);if(state.audio)m.audio.restore(state.audio);
+    restoreBreathSettings(m);
     if(host.movie)put(0xc3b8c0,1);
     dirty=true;
   };
