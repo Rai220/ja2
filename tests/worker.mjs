@@ -101,6 +101,11 @@ test('A fast tactical tap survives to the next update and cannot leave a held bu
   assert.deepEqual(m.events.map(e=>e[0]),[514]);
   session.tick();m.events.length=0;
   send(512,799,150);
+  // A move immediately after releasing the mouse must wait until the
+  // simulation consumes the click at the original position.
+  assert.deepEqual(m.cursor,[117,121]);
+  session.tick();
+  assert.deepEqual(m.cursor,[799,150]);
   for(let i=0;i<12;i++)session.tick();
   send(513,799,150);send(514,799,150);send(512,780,150,true);
   session.suspend();
@@ -109,4 +114,38 @@ test('A fast tactical tap survives to the next update and cannot leave a held bu
   m.events.length=0;
   session.tick();
   assert.equal(m.events.length,0);
+});
+
+test('Picking an item keeps Ctrl and the clicked tile until JA2 consumes the release',()=>{
+  const {m,session}=setup();
+  m.get=()=>5;
+  m.word=a=>a===0xe2613ec?480:254;
+  session.input({type:'key',vk:17,scan:29,down:true});
+  for(const msg of [512,513,514])session.input({type:'mouse',msg,x:420,y:162});
+  session.input({type:'key',vk:17,scan:29,down:false});
+  session.input({type:'mouse',msg:512,x:340,y:192});
+  session.tick();session.tick();
+  assert.deepEqual(m.cursor,[420,162]);
+  assert.ok(m.keys.has(17));
+  session.tick();
+  assert.deepEqual(m.cursor,[340,192]);
+  assert.equal(m.keys.size,0);
+  assert.deepEqual(m.events.map(e=>e[0]),[256,512,513,514,257,512]);
+});
+
+test('A queued named snapshot preserves the selected slot, name and version across pauses',async()=>{
+  const writes=[];
+  const {m,session}=setup(async(slot,bytes,time,name,expected)=>writes.push([slot,name,expected]));
+  session.input({type:'key',vk:17,down:true});
+  session.input({type:'save',slot:'manual30',name:'Омерта',expectedTime:346});
+  session.input({type:'background'});
+  assert.equal(session.update(1),undefined);
+  session.input({type:'key',vk:17,down:false},true);
+  m.events.length=0;
+  await session.update(100);
+  session.input({type:'key',vk:83,down:true});
+  session.input({type:'key',vk:83,down:false});
+  m.events.length=0;
+  await session.update(90200);
+  assert.deepEqual(writes,[['manual30','Омерта',346],['auto',undefined,undefined]]);
 });

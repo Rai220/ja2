@@ -55,11 +55,16 @@ export function createSession(m,write,notify=post,preload){
   const follow=tacticalCamera(m);
   const nativeChanges=new Set(),buttons=new Set();
   const releaseFor={513:514,516:517,519:520};
-  let lastSave=now(),request='',saving,dirty=false;
+  let lastSave=now(),request,saving,dirty=false;
   const pointer=[];
-  let edge=0,hover=0,clicked=false;
+  let edge=0,hover=0,settle=0;
   function drain(){
-    while(pointer.length&&!clicked){
+    while(pointer.length&&!settle){
+      if(pointer[0].type==='key'){
+        const key=pointer.shift();
+        m.key(key.vk,key.down,key.scan);
+        continue;
+      }
       const d=pointer[0],up=releaseFor[d.msg],tactical=inCombatView(m);
       // The exit cursor is polled more slowly than the display. Allow
       // one full polling cycle on a fresh edge tap. A settled hover
@@ -74,19 +79,22 @@ export function createSession(m,write,notify=post,preload){
       // Tactical controls poll button state once per update. Preserve a
       // down/up pair even when both arrived during a single refresh.
       if(up)buttons.add(up);else buttons.delete(d.msg);
-      clicked=tactical&&d.msg!==522;
+      // This runs just before WM_TIMER. Keep the release position and
+      // Ctrl state through the next update so a pickup can't change tiles.
+      if(tactical&&d.msg!==522)settle=up?1:2;
       dirty=true;
     }
   }
   function tick(){
     if(hover)hover--;
-    clicked=false;
+    if(settle)settle--;
     drain();
     follow();
   }
   function suspend(){
     const reset=pointer.findLast(d=>d.release);
-    pointer.length=0;edge=hover=0;clicked=false;
+    for(const d of pointer)if(d.type==='key'&&!d.down&&m.keys.has(d.vk))m.key(d.vk,false,d.scan);
+    pointer.length=0;edge=hover=settle=0;
     for(const msg of buttons)m.mouse(msg,...m.cursor);
     buttons.clear();
     if(reset)m.mouse(512,reset.x,reset.y);
@@ -94,17 +102,18 @@ export function createSession(m,write,notify=post,preload){
   function changed(path,data){
     if(!data?.length||!path.startsWith(directory))return;
     if(nativeChanges.has(path)||validName(path.slice(directory.length))){
-      nativeChanges.add(path);request||='auto';
+      nativeChanges.add(path);request||={slot:'auto'};
     }
   }
   function input(d,blocked){
-    if(d.type==='save'){request=d.slot;return;}
-    if(d.type==='background'&&dirty)request||='auto';
+    if(d.type==='save'){request=d;return;}
+    if(d.type==='background'&&dirty)request||={slot:'auto'};
     // The browser releases held controls after the worker starts a movie.
     // Accept those releases even though new input is already blocked.
     if(d.type==='key'){
       if(blocked&&(d.down||!m.keys.has(d.vk)))return;
-      m.key(d.vk,d.down,d.scan);
+      if(d.vk===17&&!blocked&&(settle||pointer.length))pointer.push(d);
+      else m.key(d.vk,d.down,d.scan);
       if(d.down)dirty=true;
     }
     if(d.type==='mouse'){
@@ -115,12 +124,12 @@ export function createSession(m,write,notify=post,preload){
       pointer.push(d);drain();
     }
   }
-  async function save(slot){
+  async function save({slot,name,expectedTime}){
     const time=Date.now(),files=[...nativeChanges];
     nativeChanges.clear();
     notify('saving',{slot});
     try{
-      const jobs=[write(slot,m.snapshot(),time)];
+      const jobs=[write(slot,m.snapshot(),time,name,expectedTime)];
       for(const name of files){
         const f=m.fs.files.get(name);
         if(f?.size)jobs.push(write('file/'+name.slice(directory.length),f.data.slice(0,f.size),f.modified??time));
@@ -140,9 +149,9 @@ export function createSession(m,write,notify=post,preload){
   function update(t){
     if(saving||(!request&&(!dirty||t-lastSave<90000)))return;
     if(m.events.length||m.keys.size||buttons.size||pointer.length)return;
-    const slot=request||'auto';
-    lastSave=t;request='';dirty=false;
-    saving=save(slot).finally(()=>{saving=null;});
+    const next=request||{slot:'auto'};
+    lastSave=t;request=null;dirty=false;
+    saving=save(next).finally(()=>{saving=null;});
     return saving;
   }
   return {changed,input,update,tick,suspend,get saving(){return saving;}};

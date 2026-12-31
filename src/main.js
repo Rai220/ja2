@@ -1,6 +1,8 @@
 import {release} from '../release.js';
 import {importKey,keyPattern,unlock,createStore} from './storage.js';
 import {listSaves} from './saves.js';
+import {controls} from './keys.js';
+import {createDesk,slotTitle} from './desk.js';
 import {mixer} from './mixer.js';
 import {connectInput} from './input.js';
 
@@ -19,6 +21,8 @@ const reply=(id,value)=>send({type:'reply',id,value});
 function display(d){
   if(mapHeight!==d.mapHeight){
     mapHeight=d.mapHeight;
+    $('hand').hidden=!mapHeight;
+    if(!mapHeight)releaseInput.cancelHand();
     if(mapHeight)canvas.parentElement.dataset.map=mapHeight;
     else delete canvas.parentElement.dataset.map;
   }
@@ -64,7 +68,29 @@ function icon(id,href,label){
 }
 function gesture(){sound?.enable();}
 const playing=()=>ready&&!dialog&&!film&&!document.hidden;
-const releaseInput=connectInput({canvas,send,playing,gesture,mapHeight:()=>mapHeight,right:$('right'),escape:()=>{
+const bindings=controls();
+const desk=createDesk({
+  controls:bindings,load:launch,
+  back(from){
+    if(from==='play')resume();
+    if(from==='start')choose();
+  },
+  save(slot,name,expectedTime){
+    saving=$('save').disabled=$('load').disabled=true;
+    send({type:'save',slot,name,expectedTime});
+    resume();notice('Сохранение…');
+  }
+});
+function openDesk(page){
+  if(film||desk.visible||document.hidden)return;
+  if((page==='save'||page==='load')&&(saving||disabled))return;
+  const from=!ready?'start':dialog?'pause':'play';
+  if(from==='play'){dialog=true;syncPause();}
+  desk.open(page,from);
+}
+const releaseInput=connectInput({canvas,send,playing,gesture,controls:bindings,help:()=>openDesk('help'),
+  mapHeight:()=>mapHeight,right:$('right'),hand:$('hand'),escape:()=>{
+  if(desk.visible)return;
   if(film)endFilm(true);else if(ready&&dialog)resume();
 }});
 function syncPause(){
@@ -84,23 +110,24 @@ function resume(){
 function showPause(){
   dialog=true;syncPause();panel('Пауза');
   option('Продолжить',resume);
-  option('Загрузить сохранение',()=>choose(true));
+  if(!saving&&!disabled){
+    option('Сохранить игру',()=>openDesk('save'));
+    option('Загрузить игру',()=>openDesk('load'));
+  }
+  option('Клавиши',()=>openDesk('keys'));
+  option('Справка',()=>openDesk('help'));
 }
-async function choose(inGame=false){
-  if(inGame){dialog=true;syncPause();}
+async function choose(){
   let rows=[];
   try{rows=await listSaves();}
   catch{disabled=true;}
-  if(inGame&&!dialog)return;
-  if(!rows.length&&!inGame){launch();return;}
-  panel(inGame?'Загрузить игру':'Агония власти',
-    !rows.length?'В этом браузере ещё нет сохранений.':
-    inGame?'Несохранённые изменения будут потеряны.':'Сохранения на этом устройстве');
-  for(const {slot,time} of rows){
-    option(slot==='manual'?'Ручное сохранение':'Автосохранение',()=>launch(slot),time);
-  }
-  if(inGame)option('Отмена',resume);
-  else option('Главное меню',()=>launch());
+  if(!rows.length){launch();return;}
+  panel('Агония власти','Сохранения в этом браузере');
+  const latest=rows[0];
+  option('Продолжить · '+slotTitle(latest),()=>launch(latest.slot),latest.time);
+  option('Все сохранения ('+rows.length+')',()=>openDesk('load'));
+  option('Главное меню',()=>launch());
+  option('Справка и клавиши',()=>openDesk('help'));
 }
 let nextFilm;
 function queueFilm(name){
@@ -159,6 +186,7 @@ video.onended=()=>endFilm();
 video.onerror=()=>{if(film?.url)endFilm();};
 $('skip').onclick=()=>endFilm(true);
 function stop(){
+  if(desk.visible)desk.clean();
   releaseInput();
   ready=false;dialog=false;if(film)endFilm(true);
   worker?.terminate();worker=null;
@@ -186,11 +214,11 @@ function receive({data:d}){
     case 'audio':sound.command(d.op,d.s);break;
     case 'movie':showFilm(d);break;
     case 'saving':saving=true;$('save').disabled=$('load').disabled=true;
-      if(d.slot==='manual')notice('Сохранение…');break;
-    case 'saved':saving=false;$('save').disabled=$('load').disabled=false;
-      if(d.slot==='manual')notice(d.ok?'Игра сохранена в этом браузере':'Есть более новое сохранение');break;
+      if(d.slot!=='auto')notice('Сохранение…');break;
+    case 'saved':saving=false;$('save').disabled=$('load').disabled=disabled;
+      if(d.slot!=='auto')notice(d.ok?'Игра сохранена в этом браузере':'Слот изменился. Выбери его заново.');break;
     case 'saveError':
-      saving=false;$('save').disabled=$('load').disabled=false;
+      saving=false;$('save').disabled=$('load').disabled=disabled;
       notice('Не удалось сохранить игру. Проверьте свободное место в браузере.');break;
     case 'message':notice(d.text);break;
     case 'progress':
@@ -211,13 +239,9 @@ function launch(slot){
   worker.onerror=()=>failure('Ошибка запуска игры. Обновите страницу и попробуйте снова.');
   send({type:'init',key,index,slot});
 }
-$('save').onclick=()=>{
-  if(!playing()||saving)return;
-  saving=$('save').disabled=$('load').disabled=true;
-  send({type:'save',slot:'manual'});
-  notice('Сохранение…');canvas.focus({preventScroll:true});
-};
-$('load').onclick=()=>{if(playing()&&!saving)choose(true);};
+for(const page of ['save','load','help','keys']){
+  $(page).onclick=()=>{if(playing())openDesk(page);};
+}
 $('pause').onclick=()=>{if(playing())showPause();};
 $('esc').onclick=()=>{
   if(film){endFilm(true);return;}

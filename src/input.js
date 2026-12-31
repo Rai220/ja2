@@ -1,3 +1,5 @@
+import {virtualKey} from './keys.js';
+
 // Use the physical PC keys for game shortcuts on both Russian and Latin layouts.
 const rows=[
   [1,'Escape Digit1 Digit2 Digit3 Digit4 Digit5 Digit6 Digit7 Digit8 Digit9 Digit0 Minus Equal Backspace Tab'],
@@ -11,15 +13,14 @@ const rows=[
 const scans={ControlRight:285,AltRight:312,ArrowUp:328,ArrowDown:336,ArrowLeft:331,ArrowRight:333,
   Home:327,End:335,PageUp:329,PageDown:337,Insert:338,Delete:339,NumpadEnter:284,NumpadDivide:309};
 for(const [n,names] of rows)names.split(' ').forEach((s,i)=>scans[s]=n+i);
-export function keyInfo(e){
-  const code=e.code;
-  const vk=/^Key[A-Z]$/.test(code)?code.charCodeAt(3):/^Digit[0-9]$/.test(code)?code.charCodeAt(5):e.keyCode;
+export function keyInfo(e,code=e.code){
+  const vk=virtualKey(code)||e.keyCode;
   return {type:'key',vk,scan:scans[code]||0};
 }
-export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight=()=>0}){
+export function connectInput({canvas,send,playing,gesture,escape,right,hand,mapHeight=()=>0,controls,help}){
   const surface=canvas.parentElement;
   const held=new Map(),buttons=new Map();
-  let point={x:400,y:300},altClick=false,reset;
+  let point={x:400,y:300},altClick=false,pickup=false,reset;
   const down=[513,519,516],up=[514,520,517];
   function map(e){
     clearTimeout(reset);
@@ -55,7 +56,20 @@ export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight
     }
   }
   function mode(value){right.setAttribute('aria-pressed',String(altClick=value));}
-  right.onclick=()=>mode(!altClick);
+  // Let a touch or mouse user hold Ctrl for one action without a keyboard.
+  function setHand(active){
+    if(active===pickup)return;
+    pickup=active;
+    hand.setAttribute('aria-pressed',String(active));
+    if(!held.has('ControlLeft')&&!held.has('ControlRight')){
+      send({type:'key',vk:17,scan:29,down:active});
+    }
+  }
+  if(hand)hand.onclick=()=>{
+    if(!playing()||!mapHeight())return;
+    mode(false);setHand(!pickup);canvas.focus({preventScroll:true});
+  };
+  right.onclick=()=>{setHand(false);mode(!altClick);};
   surface.oncontextmenu=e=>{if(playing())e.preventDefault();};
   surface.addEventListener('pointermove',e=>{if(playing()&&e.isPrimary)move(e);},true);
   surface.onpointerdown=e=>{
@@ -71,6 +85,7 @@ export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight
     if(!buttons.has(e.pointerId))return;
     if(e.type==='pointerup')point=map(e);
     mouse(up[buttons.get(e.pointerId)]);buttons.delete(e.pointerId);
+    setHand(false);
     if(e.type!=='pointerup')stopScroll();
     // Leave time for JA2 to process the tap before moving off the edge.
     else if(e.pointerType==='touch')reset=setTimeout(stopScroll,120);
@@ -83,12 +98,15 @@ export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight
     e.preventDefault();point=map(e);mouse(522,(e.deltaY<0?120:-120)<<16);
   },{passive:false});
   function release(){
+    setHand(false);
     for(const key of held.values())send({...key,down:false});
     held.clear();
     for(const button of buttons.values())mouse(up[button]);
     buttons.clear();
+    if(altClick)mode(false);
     stopScroll();
   }
+  release.cancelHand=()=>setHand(false);
   window.addEventListener('blur',release);
   window.addEventListener('keydown',e=>{
     if(!playing()){
@@ -96,8 +114,14 @@ export function connectInput({canvas,send,playing,gesture,escape,right,mapHeight
       return;
     }
     if(e.metaKey||['F11','F12'].includes(e.code)||e.altKey&&e.code==='Tab')return;
+    if(pickup)setHand(false);
     if(e.target instanceof HTMLButtonElement&&['Space','Enter'].includes(e.code))return;
-    const key=keyInfo(e);if(!key.vk)return;
+    if(help&&mapHeight()&&e.key==='?'&&!e.ctrlKey&&!e.altKey){
+      e.preventDefault();if(!e.repeat)help();return;
+    }
+    // Preserve JA2's modifier shortcuts, and normal typing on the laptop.
+    const remap=controls&&mapHeight()&&!e.ctrlKey&&!e.altKey&&!e.shiftKey;
+    const key=keyInfo(e,remap?controls.action(e.code):e.code);if(!key.vk)return;
     e.preventDefault();
     if(e.repeat)return;
     gesture();held.set(e.code,key);send({...key,down:true});
