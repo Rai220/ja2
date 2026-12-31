@@ -1,5 +1,31 @@
 // DirectDraw 2 and 16-bit RGB565 surfaces in guest memory.
 import {hex} from './vm.js';
+
+// JA2 7609ru+fix stores the last cursor blit's destination and clipped
+// source rectangle here. Movement uses a transparent 5x5 sprite, and
+// the separate tile marker can disappear during scrolling or combat.
+export function hasGameCursor(m,screen){
+  const {mem,word}=m,blit=0x3a00c88;
+  if(!mem[blit])return false;
+  const sprite=m.graphics.get(m.get(0x3a0150c));
+  if(!sprite?.addr)return false;
+  const x=word(blit+2),y=word(blit+4),left=word(blit+6),top=word(blit+8);
+  const w=word(blit+10)-left,h=word(blit+12)-top;
+  if(w<3||h<3||left+w>sprite.w||top+h>sprite.h||x+w>screen.w||y+h>screen.h)return false;
+  // A hot spot clipped to a few pixels isn't usable. Check the actual
+  // front buffer too, since a redraw can erase the last cursor.
+  let visible=0;
+  for(let i=0;i<h;i++){
+    const src=sprite.addr+(top+i)*sprite.pitch+left*2;
+    const dst=screen.addr+(y+i)*screen.pitch+x*2;
+    for(let j=0;j<w*2;j+=2){
+      const color=word(src+j);
+      if(color!==sprite.key&&word(dst+j)===color&&++visible>=8)return true;
+    }
+  }
+  return false;
+}
+
 export function installGraphics(m){
   const {install:on,alloc,release,bind,get,put,log,host}=m;
   const tables=new Map(),objects=new Map();

@@ -1,4 +1,5 @@
 import {createMachine} from './vm.js';
+import {hasGameCursor} from './graphics.js';
 import {createPacer} from './pacing.js';
 import {tacticalCamera} from './camera.js';
 import {combatLoader,inCombatView,resumeGroups,exitGroups} from './combat.js';
@@ -32,7 +33,7 @@ function draw(s,m,force=false){
   outstanding++;
   // The tactical viewport shrinks when opening the inventory.
   const mapHeight=inCombatView(m)?m.word(0xe2613ec):0;
-  post('frame',{data,w:s.w,h:s.h,stride:s.pitch/2,mapHeight},[data]);
+  post('frame',{data,w:s.w,h:s.h,stride:s.pitch/2,mapHeight,gameCursor:hasGameCursor(m,s)},[data]);
 }
 function audio(op,s){post('audio',{op,s});}
 function prepare(path){

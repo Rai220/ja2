@@ -7,12 +7,13 @@ button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
 button:disabled{opacity:.42;cursor:wait}
 button svg,#locked{fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;width:19px;height:19px;flex:none}
 #shell{width:min(100%,calc((100vh - var(--bar) - var(--edge))*4/3));width:min(100%,calc((100dvh - var(--bar) - var(--edge))*4/3));padding-bottom:var(--edge);position:relative}
-#viewport{position:relative;aspect-ratio:4/3;isolation:isolate;background:#030402}
-#viewport[data-map]::before{content:"";position:absolute;inset:-24px -24px 20%;z-index:-1;touch-action:none;cursor:none}
+#viewport{position:relative;aspect-ratio:4/3;isolation:isolate;background:#030402;cursor:default}
+#viewport.game-cursor{cursor:none}
+#viewport[data-map]::before{content:"";position:absolute;inset:-24px -24px 20%;z-index:-1;touch-action:none}
 #viewport[data-map="400"]::before{bottom:33.333333%}
 #screen,#film,#movie{display:block;width:100%;height:100%}
-#screen{outline:0;cursor:none;touch-action:none;object-fit:contain}
-#film{position:absolute;inset:0;background:black}
+#screen{outline:0;touch-action:none;object-fit:contain}
+#film{position:absolute;inset:0;background:black;cursor:default}
 #movie{object-fit:contain}
 #skip,#busy,#notice{position:absolute;bottom:18px;color:#f1eddd;background:rgba(10,12,10,.9);font-size:14px;line-height:20px;padding:9px 15px;border:1px solid #48483c;border-radius:4px}
 #filmWait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:10px;font-size:14px;color:var(--gold);pointer-events:none}

@@ -7,7 +7,7 @@ import {mixer} from './mixer.js';
 import {connectInput} from './input.js';
 
 const $=id=>document.getElementById(id);
-const canvas=$('screen'),video=$('movie'),cover=$('cover'),shell=$('shell');
+const viewport=$('viewport'),canvas=$('screen'),video=$('movie'),cover=$('cover'),shell=$('shell');
 const ctx=canvas.getContext('2d',{alpha:false});
 const colors=new Uint32Array(65536);
 for(let i=0;i<65536;i++){
@@ -15,7 +15,7 @@ for(let i=0;i<65536;i++){
   colors[i]=0xff000000|(b<<16)|(g<<8)|r;
 }
 let image,pixels,key,index,store,sound,worker,ready=false,dialog=false,film;
-let lastTick=0,noticeTimer,saving=false,disabled=false,mapHeight=0;
+let lastTick=0,lastFrame=0,noticeTimer,saving=false,disabled=false,mapHeight=0;
 const send=d=>worker?.postMessage(d);
 const reply=(id,value)=>send({type:'reply',id,value});
 function display(d){
@@ -23,8 +23,8 @@ function display(d){
     mapHeight=d.mapHeight;
     $('hand').hidden=!mapHeight;
     if(!mapHeight)releaseInput.cancelHand();
-    if(mapHeight)canvas.parentElement.dataset.map=mapHeight;
-    else delete canvas.parentElement.dataset.map;
+    if(mapHeight)viewport.dataset.map=mapHeight;
+    else delete viewport.dataset.map;
   }
   if(!image||image.width!==d.w||image.height!==d.h){
     canvas.width=d.w;canvas.height=d.h;
@@ -37,6 +37,8 @@ function display(d){
     for(let x=0;x<d.w;x++)pixels[out++]=colors[src[offset+x]];
   }
   ctx.putImageData(image,0,0);
+  lastFrame=performance.now();
+  viewport.classList.toggle('game-cursor',d.gameCursor===true);
   worker.postMessage({type:'recycle',data:d.data},[d.data]);
 }
 function panel(title,detail='',mode='menu'){
@@ -271,7 +273,12 @@ window.addEventListener('hashchange',()=>location.reload());
 window.addEventListener('beforeunload',e=>{
   if(saving){e.preventDefault();e.returnValue=true;}
 });
-setInterval(()=>{$('busy').hidden=!playing()||performance.now()-lastTick<1350;},300);
+setInterval(()=>{
+  const now=performance.now();
+  $('busy').hidden=!playing()||now-lastTick<1350;
+  // A loading stall can leave a stationary sprite on the last frame.
+  if(now-lastFrame>300)viewport.classList.remove('game-cursor');
+},300);
 async function start(){
   const deny=()=>panel('Доступ закрыт','Откройте полную ссылку на игру.','locked');
   const fragment=location.hash.slice(1);

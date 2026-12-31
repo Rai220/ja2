@@ -1,6 +1,33 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {installGraphics} from '../src/graphics.js';
+import {hasGameCursor,installGraphics} from '../src/graphics.js';
+
+test('Missing, clipped and overwritten sprites keep the system cursor visible',()=>{
+  const blit=0x3a00c88,mem={},read=p=>mem[p]??0;
+  const screen={addr:1000,w:20,h:16,pitch:44};
+  const sprite={addr:2000,w:14,h:17,pitch:32,key:0xf81f};
+  const m={mem,word:read,get:read,graphics:new Map([[1,sprite]])};
+  mem[blit]=1;
+  [3,4,2,1,7,6].forEach((v,i)=>mem[blit+2+i*2]=v);
+  assert.equal(hasGameCursor(m,screen),false);
+  mem[0x3a0150c]=1;
+  for(let y=0;y<5;y++)for(let x=0;x<5;x++){
+    mem[sprite.addr+(1+y)*sprite.pitch+2*(2+x)]=sprite.key;
+    mem[screen.addr+(4+y)*screen.pitch+2*(3+x)]=sprite.key;
+  }
+  assert.equal(hasGameCursor(m,screen),false);
+  for(let i=0;i<10;i++){
+    const x=i%5,y=Math.floor(i/5);
+    mem[sprite.addr+(1+y)*sprite.pitch+2*(2+x)]=i+1;
+    mem[screen.addr+(4+y)*screen.pitch+2*(3+x)]=i+1;
+  }
+  assert.equal(hasGameCursor(m,screen),true);
+  mem[blit+12]=3;
+  assert.equal(hasGameCursor(m,screen),false,'only two rows at the edge');
+  mem[blit+12]=6;
+  for(let i=0;i<5;i++)mem[screen.addr+4*screen.pitch+2*(3+i)]=0;
+  assert.equal(hasGameCursor(m,screen),false,'cursor mostly erased');
+});
 
 function surface(w,h,padding=0){
   const stride=w+padding,addr=4096;

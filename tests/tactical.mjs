@@ -9,6 +9,7 @@ import {release} from '../release.js';
 import {importKey,unlock,createStore} from '../src/storage.js';
 import {createMachine} from '../src/vm.js';
 import {createSession} from '../src/worker.js';
+import {hasGameCursor} from '../src/graphics.js';
 
 const keyFile='_private/key';
 const enabled=file=>fs.existsSync(keyFile)&&fs.existsSync(file);
@@ -80,6 +81,42 @@ compare('Movement and scrolling preserve every frame and sound','_work/tactical.
   move(13,380,175),...click(21,380,175),...click(34,380,175),
   move(49,798,204),move(70,0,215),move(90,370,212)
 ]);
+
+test('Cursor follows the displayed sprite through movement, pickup and first enemy contact',{
+  skip:!enabled('_work/tactical.snap'),timeout:60000
+},async()=>{
+  const {store,exe,bytes,snap,initial}=await fixture('_work/tactical.snap');
+  const input=replay([
+    move(1,259,212),move(10,22,534),move(19,302,262),[19,256,17],[31,257,17],move(31,420,215)
+  ]);
+  let tick=0,frames=0,contact=false,clock=false;
+  const m=await createMachine(exe,{
+    tactical:bytes,files:store.files,read:store.read,sound:store.sound,
+    frame(s,m){
+      frames++;
+      const sprite=hasGameCursor(m,s);
+      if(tick>=2&&tick<10)assert.equal(sprite,false,'transparent movement sprite');
+      if(tick>=11&&tick<19)assert.equal(sprite,true,'squad panel arrow');
+      if(tick>=21&&tick<31)assert.equal(sprite,true,'pickup hand');
+      if(m.get(0x9b18a8)===15){
+        if(!sprite&&!clock)contact=true;
+        if(sprite&&contact)clock=true;
+      }
+    },
+    pump(m){
+      if(m.pc!==0x521cbd||m.get(0x11effe9c)!==0x113)return;
+      input(m,++tick);
+      if(tick===300)m.stop=true;
+    }
+  });
+  try{
+    m.restore(snap);
+    m.now=()=>initial.host.now+15*frames+3*tick;
+    await m.run();
+    assert.ok(contact,'no cursor sprite at first contact');
+    assert.ok(clock,'the game takes over when the clock appears');
+  }finally{m.cpu.close();}
+});
 
 test('A runner can collapse, recover at rest, stand and move again in real time',{
   skip:!enabled('_work/tactical.snap'),timeout:90000
