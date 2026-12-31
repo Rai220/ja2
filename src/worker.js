@@ -1,4 +1,5 @@
 import {createMachine} from './vm.js';
+import {createPacer} from './pacing.js';
 import {combatLoader,inCombatView,resumeGroups} from './combat.js';
 import {createStore} from './storage.js';
 import {mountSlots,directory,validName} from './native-saves.js';
@@ -6,17 +7,11 @@ import {readSave,writeSave,readSlots} from './saves.js';
 
 const now=()=>performance.now();
 const post=(type,values={},transfer=[])=>postMessage({type,...values},transfer);
-const jobs=new Map();
-let machine,warmCombat,paused=false,wake,key,ready=false,active=false,started=false;
-let target=0,lastYield=0,lastFrame=0,lastStatus=0,lastSave=0;
+const jobs=new Map(),pacer=createPacer();
+let machine,warmCombat,paused=false,key,ready=false,active=false,started=false;
+let lastFrame=0,lastStatus=0,lastSave=0;
 let saveRequest='',saving,dirty=false,frames=[],outstanding=0;
 let movie=null,skipping=false,seq=0;
-function sleep(ms){
-  return new Promise(resolve=>{
-    const id=setTimeout(()=>{wake=null;resolve();},ms);
-    wake=()=>{wake=null;clearTimeout(id);resolve();};
-  });
-}
 function ask(type,data,timeout){
   const id=++seq;
   return new Promise(resolve=>{
@@ -78,9 +73,9 @@ async function waitForResume(m){
   const at=now();
   while(paused||movie){
     if(movie)await movie;
-    else await sleep(60000);
+    else await pacer.pause();
   }
-  m.delayClock(now()-at);target=lastYield=now();
+  m.delayClock(now()-at);pacer.reset();
 }
 function pump(m){
   const t=now(),boundary=m.pc===0x521cbd;
@@ -93,13 +88,8 @@ function pump(m){
   if(paused||movie)return waitForResume(m);
   // Only throttle WM_TIMER. Queued keyboard and mouse messages must be
   // delivered before the next update, even on a slow frame.
-  if(boundary&&m.get(0x11effe9c)===0x113){
-    const period=1000/(inCombatView(m)?60:36);
-    const wait=Math.min(period,Math.max(0,target-t));
-    target=t+wait+period;
-    if(wait>0&&!m.events.length){lastYield=t+wait;return sleep(wait);}
-  }
-  if(t-lastYield>=13){lastYield=t;return sleep(0);}
+  const timer=boundary&&m.get(0x11effe9c)===0x113&&!m.events.length;
+  return pacer.pump(t,timer,timer&&inCombatView(m));
 }
 async function boot(d){
   const index=d.index;
@@ -128,7 +118,7 @@ async function boot(d){
   }
   active=!!d.slot;
   draw(machine.primary,machine,true);
-  ready=true;lastSave=lastYield=lastStatus=target=now();
+  ready=true;lastSave=lastStatus=now();pacer.reset(lastStatus);
   post('ready');
   warmCombat=combatLoader(machine,list=>store.warm(list,()=>!paused).catch(()=>{}),
     paths=>post('warmVoices',{paths}));
@@ -158,9 +148,9 @@ onmessage=({data:d})=>{
   if(d.type==='init'&&!started){started=true;run(d);return;}
   if(d.type==='recycle'){outstanding--;frames.push(d.data);return;}
   if(d.type==='reply'){jobs.get(d.id)?.(d.value);jobs.delete(d.id);return;}
-  if(d.type==='pause'){paused=d.value;wake?.();return;}
+  if(d.type==='pause'){paused=d.value;pacer.wake();return;}
   if(!ready)return;
-  if(d.type==='save'){saveRequest=d.slot;wake?.();return;}
+  if(d.type==='save'){saveRequest=d.slot;pacer.wake();return;}
   if(d.type==='background'&&active&&dirty&&!saving)saveRequest||='auto';
   if(paused||movie)return;
   if(d.type==='key'){
